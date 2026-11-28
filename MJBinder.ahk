@@ -1,0 +1,10706 @@
+
+#Requires AutoHotkey v2.0
+#SingleInstance Force
+#UseHook
+
+SetWorkingDir(A_ScriptDir)
+A_MaxHotkeysPerInterval := 99000000
+A_HotkeyInterval := 99000000
+KeyHistory(0)
+ListLines(0)
+ProcessSetPriority("A")
+SetMouseDelay(-1)
+SetDefaultMouseSpeed(0)
+CoordMode("Pixel", "Window")
+CoordMode("Mouse", "Window")
+Persistent()
+
+
+DATA_DIR := A_ScriptDir "\resourcesAHK"
+if !FileExist(DATA_DIR) && InStr(FileExist(A_ScriptDir "\ahk"), "D")
+    DirMove(A_ScriptDir "\ahk", DATA_DIR)
+INI_FILE := DATA_DIR "\Settings.ini"
+CMD_FILE := DATA_DIR "\commands.txt"
+Th.Load()
+
+ThemeFav(id) {
+    static cache := Map()
+    if id = "" {
+        cache := Map()
+        return false
+    }
+    if !cache.Has(id)
+        cache[id] := (IniRead(INI_FILE, "ThemeFavs", id, "0") = "1")
+    return cache[id]
+}
+
+ThemeFavToggle(id) {
+    try {
+        DirCreate(DATA_DIR)
+        if ThemeFav(id)
+            IniDelete(INI_FILE, "ThemeFavs", id)
+        else
+            IniWrite("1", INI_FILE, "ThemeFavs", id)
+    }
+    ThemeFav("")
+}
+
+SideIconList() => ["main", "star", "keys", "set", "ev", "iss", "table", "cheat", "clothes"
+    , "check", "pin", "term", "msg", "shield", "headset", "user", "male", "female", "search", "bolt", "play"
+    , "list", "eye", "palette", "power", "reload", "save", "pencil", "plus", "minus", "stop", "trash"]
+
+SideIcon(id, def) {
+    v := IniRead(INI_FILE, "SideIcons", id, "")
+    if v != "" {
+        for n in SideIconList() {
+            if n = v
+                return n
+        }
+    }
+    return def
+}
+
+
+
+
+HotCond(key, fn) {
+    static m := Map()
+    if !m.Has(key)
+        m[key] := fn
+    return m[key]
+}
+
+ReadInt(sec, key, def := 0) {
+    v := IniRead(INI_FILE, sec, key, def)
+    return IsInteger(v) ? Integer(v) : def
+}
+
+WriteTextFile(path, text, encoding := "UTF-8") {
+    temp := path ".tmp"
+    try {
+        f := FileOpen(temp, "w", encoding)
+        try {
+            if f.Write(text) != StrPut(text, "UTF-8") - 1
+                throw Error("Неполная запись файла")
+            if !DllCall("FlushFileBuffers", "Ptr", f.Handle)
+                throw OSError()
+        } finally {
+            f.Close()
+        }
+        FileMove(temp, path, 1)
+    } finally {
+        if FileExist(temp)
+            try FileDelete(temp)
+    }
+}
+
+class Th {
+    static c := {}, s := {}
+    static id := "graphite", dark := true, border := 0x404040
+    static Defs := []
+
+    static __New() {
+        this.Use({id: "graphite", name: "Графит", kind: "dark", bg: 0x1E1E1E, acc: 0x4F8CFF})
+    }
+
+    static Builtin() {
+        return [
+            {id: "graphite", name: "Графит", kind: "dark", bg: 0x1E1E1E, acc: 0x4F8CFF},
+            {id: "midnight", name: "Полночь", kind: "dark", bg: 0x0F1226, acc: 0x8B93FF},
+            {id: "emerald", name: "Изумруд", kind: "dark", bg: 0x0C1F1B, acc: 0x34D399},
+            {id: "ocean", name: "Океан", kind: "dark", bg: 0x0A1D25, acc: 0x2DD4BF},
+            {id: "sunset", name: "Закат", kind: "dark", bg: 0x1F1610, acc: 0xFB923C},
+            {id: "sakura", name: "Сакура", kind: "dark", bg: 0x1F121C, acc: 0xF472B6},
+            {id: "contrast", name: "Контраст", kind: "dark", bg: 0x000000, acc: 0xFACC15, hc: true},
+            {id: "snow", name: "Снег", kind: "light", bg: 0xF3F4F6, acc: 0x3B82F6},
+            {id: "lavender", name: "Лаванда", kind: "light", bg: 0xF1ECFA, acc: 0x8B5CF6},
+            {id: "neon", name: "Неон", kind: "dark", bg: 0x0C0714, acc: 0xFF3DDB},
+            {id: "cyber", name: "Киберпанк", kind: "dark", bg: 0x0A0B1A, acc: 0x00E5FF},
+            {id: "matrix", name: "Матрица", kind: "dark", bg: 0x020B05, acc: 0x22FF66},
+            {id: "dracula", name: "Дракула", kind: "dark", bg: 0x21222C, acc: 0xBD93F9},
+            {id: "nord", name: "Норд", kind: "dark", bg: 0x242933, acc: 0x88C0D0},
+            {id: "arctic", name: "Арктика", kind: "dark", bg: 0x0A1624, acc: 0x38BDF8},
+            {id: "forest", name: "Лес", kind: "dark", bg: 0x0E1A12, acc: 0x84CC16},
+            {id: "cherry", name: "Вишня", kind: "dark", bg: 0x1C0C12, acc: 0xF43F5E},
+            {id: "lava", name: "Лава", kind: "dark", bg: 0x180908, acc: 0xFF5A1F},
+            {id: "coffee", name: "Кофе", kind: "dark", bg: 0x191310, acc: 0xD4A373},
+            {id: "gold", name: "Золото", kind: "dark", bg: 0x120F08, acc: 0xFBBF24},
+            {id: "violet", name: "Фиалка", kind: "dark", bg: 0x150C24, acc: 0xA855F7},
+            {id: "mint", name: "Мята", kind: "light", bg: 0xEAF7F1, acc: 0x10B981},
+            {id: "peach", name: "Персик", kind: "light", bg: 0xFFF1E8, acc: 0xF97316},
+            {id: "sky", name: "Небо", kind: "light", bg: 0xE8F2FC, acc: 0x0EA5E9},
+            {id: "rose", name: "Роза", kind: "light", bg: 0xFCEDF1, acc: 0xE11D6A}
+        ]
+    }
+
+    static Mix(a, b, t) {
+        r := Round(((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t)
+        g := Round(((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t)
+        bl := Round((a & 255) * (1 - t) + (b & 255) * t)
+        return (r << 16) | (g << 8) | bl
+    }
+
+    static Lum(a) => (0.299 * ((a >> 16) & 255) + 0.587 * ((a >> 8) & 255) + 0.114 * (a & 255)) / 255
+
+    static OvKeys := ["side", "card", "bar"]
+
+    static Pal(d) {
+        p := this.PalBase(d)
+        for k in this.OvKeys {
+            if d.HasProp(k) && IsInteger(d.%k%)
+                p.%k% := d.%k%
+        }
+        return p
+    }
+
+    static PalBase(d) {
+        bg := d.bg, acc := d.acc
+        W := 0xFFFFFF, K := 0x000000
+        onacc := (this.Lum(acc) > 0.55) ? 0x0B1220 : 0xFFFFFF
+        if d.kind = "light" {
+            return {bg: bg, side: this.Mix(bg, K, 0.035), bar: this.Mix(bg, W, 0.55), card: 0xFFFFFF
+                , field: this.Mix(bg, K, 0.02), line: this.Mix(bg, K, 0.10), line2: this.Mix(bg, K, 0.17)
+                , line0: this.Mix(bg, K, 0.08), hov: this.Mix(bg, K, 0.05), hov2: this.Mix(bg, K, 0.12)
+                , sel: this.Mix(W, acc, 0.16), selB: this.Mix(W, acc, 0.14), selBH: this.Mix(W, acc, 0.20)
+                , selC: this.Mix(W, acc, 0.10), acc: acc, accH: this.Mix(acc, W, 0.15), accL: this.Mix(acc, K, 0.18)
+                , accD: this.Mix(acc, K, 0.06), accDH: this.Mix(acc, W, 0.10), txt: 0x1F2430, hi: 0x0F172A
+                , txt2: 0x334155, dimL: 0x64748B, dim: 0x6B7280, dim2: 0x7C8596, onacc: onacc, logo: 0x475569}
+        }
+        p := {bg: bg, side: this.Mix(bg, K, 0.20), bar: this.Mix(bg, K, 0.13), card: this.Mix(bg, W, 0.035)
+            , field: this.Mix(bg, W, 0.058), line: this.Mix(bg, W, 0.093), line2: this.Mix(bg, W, 0.125)
+            , line0: this.Mix(bg, W, 0.053), hov: this.Mix(bg, W, 0.018), hov2: this.Mix(bg, W, 0.173)
+            , sel: this.Mix(bg, acc, 0.25), selB: this.Mix(bg, acc, 0.20), selBH: this.Mix(bg, acc, 0.23)
+            , selC: this.Mix(this.Mix(bg, K, 0.20), acc, 0.17), acc: acc, accH: this.Mix(acc, W, 0.18)
+            , accL: this.Mix(acc, W, 0.25), accD: this.Mix(acc, K, 0.22), accDH: this.Mix(acc, K, 0.08)
+            , txt: 0xF3F3F5, hi: 0xFFFFFF, txt2: 0xE0E0E0, dimL: 0xB4B4BC, dim: 0x9A9AA3, dim2: 0x8A8A95
+            , onacc: onacc, logo: 0xD9D9D9}
+        if d.HasProp("hc") && d.hc {
+            p.side := 0x050505, p.bar := 0x050505, p.card := 0x0C0C0C, p.field := 0x161616
+            p.line := 0x5A5A5A, p.line2 := 0x7A7A7A, p.line0 := 0x333333, p.hov := 0x1A1A1A, p.hov2 := 0x3A3A3A
+            p.sel := 0x2E2800, p.selB := 0x2E2800, p.selBH := 0x3F3600, p.selC := 0x241F00
+            p.dimL := 0xDDDDDD, p.dim := 0xC8C8C8, p.dim2 := 0xA8A8A8
+        }
+        return p
+    }
+
+    static Argb(p) {
+        o := {}
+        for k, v in p.OwnProps()
+            o.%k% := 0xFF000000 | v
+        return o
+    }
+
+    static Use(d) {
+        p := this.Pal(d)
+        a := {}, t := {}
+        for k, v in p.OwnProps() {
+            a.%k% := 0xFF000000 | v
+            t.%k% := Format("{:06X}", v)
+        }
+        this.c := a
+        this.s := t
+        this.id := d.id
+        this.dark := (d.kind != "light")
+        v := p.line2
+        this.border := ((v & 0xFF) << 16) | (v & 0xFF00) | ((v >> 16) & 0xFF)
+    }
+
+    static ParseDef(id, raw) {
+        f := StrSplit(raw, "|")
+        if f.Length < 4 || !this.IsHex(f[3]) || !this.IsHex(f[4])
+            return 0
+        d := {id: id, name: f[1], kind: (f[2] = "light") ? "light" : "dark"
+            , bg: Integer("0x" f[3]), acc: Integer("0x" f[4])}
+        for i, k in this.OvKeys {
+            v := f.Has(4 + i) ? f[4 + i] : ""
+            d.%k% := this.IsHex(v) ? Integer("0x" v) : ""
+        }
+        return d
+    }
+
+    static Enc(d) {
+        out := Format("{}|{}|{:06X}|{:06X}", StrReplace(d.name, "|", "/"), d.kind, d.bg, d.acc)
+        for k in this.OvKeys
+            out .= "|" ((d.HasProp(k) && IsInteger(d.%k%)) ? Format("{:06X}", d.%k%) : "")
+        return out
+    }
+
+    static LoadSection(sec) {
+        out := []
+        raw := ""
+        try raw := IniRead(INI_FILE, sec)
+        for ln in StrSplit(raw, "`n", "`r") {
+            p := InStr(ln, "=")
+            if !p
+                continue
+            d := this.ParseDef(SubStr(ln, 1, p - 1), SubStr(ln, p + 1))
+            if d
+                out.Push(d)
+        }
+        return out
+    }
+
+    static LoadCustom() {
+        out := this.LoadSection("Themes")
+        for d in out
+            d.custom := true
+        return out
+    }
+
+    static IsHex(v) => RegExMatch(v, "^[0-9A-Fa-f]{6}$") ? true : false
+
+    static All() {
+        list := this.Builtin()
+        edits := Map()
+        for e in this.LoadSection("ThemeEdits")
+            edits[e.id] := e
+        for i, d in list {
+            d.stock := true
+            if !edits.Has(d.id)
+                continue
+            e := edits[d.id]
+            e.stock := true
+            e.edited := true
+            if d.HasProp("hc") && d.hc
+                e.hc := true
+            list[i] := e
+        }
+        for d in this.LoadCustom()
+            list.Push(d)
+        return list
+    }
+
+    static Find(id) {
+        for d in this.All() {
+            if d.id = id
+                return d
+        }
+        return 0
+    }
+
+    static IsBuiltinId(id) {
+        for d in this.Builtin() {
+            if d.id = id
+                return true
+        }
+        return false
+    }
+
+    static Save(d) {
+        DirCreate(DATA_DIR)
+        IniWrite(this.Enc(d), INI_FILE, this.IsBuiltinId(d.id) ? "ThemeEdits" : "Themes", d.id)
+    }
+
+    static ResetEdit(id) {
+        try IniDelete(INI_FILE, "ThemeEdits", id)
+    }
+
+    static Load() {
+        want := IniRead(INI_FILE, "App", "Theme", "graphite")
+        this.Defs := this.All()
+        for d in this.Defs {
+            if d.id = want {
+                this.Use(d)
+                return
+            }
+        }
+        this.Use(this.Defs[1])
+    }
+
+    static TakeReopen() {
+        page := IniRead(INI_FILE, "App", "Reopen", "")
+        if page != ""
+            try IniDelete(INI_FILE, "App", "Reopen")
+        return page
+    }
+
+    static Choose(id) {
+        if id != this.id
+            this.Reapply(id)
+    }
+
+    static Reapply(id) {
+        d := this.Find(id)
+        if !d
+            return
+        SetTimer(() => Th.Activate(d), -1)
+    }
+
+    static Activate(d) {
+
+        if this.busy {
+            this.pend := d
+            return
+        }
+        this.busy := true
+        a := 0, b := 0
+
+        Settings.Freeze()
+        try {
+            DirCreate(DATA_DIR)
+            IniWrite(d.id, INI_FILE, "App", "Theme")
+            this.Use(d)
+            this.Defs := this.All()
+            try {
+                a := Settings.ReskinPrep("themes")
+                b := Overlay.RecolorPrep()
+                this.Fade(a, b)
+            } finally {
+                Settings.ReskinDone(a)
+                Overlay.RecolorDone(b)
+            }
+        } finally {
+            this.busy := false
+            if !a && Settings.g && DllCall("user32\IsWindowVisible", "Ptr", Settings.g.Hwnd)
+                try Hover.Start(Settings.g)
+        }
+        if this.pend {
+            n := this.pend
+            this.pend := 0
+            if n.id != this.id {
+                SetTimer(() => Th.Activate(n), -1)
+                return
+            }
+        }
+        Toast("Тема «" d.name "» применена")
+    }
+
+    static busy := false, pend := 0
+
+    static Fade(a, b) {
+        doA := a && a.vis, doB := b && b.vis
+        if !doA && !doB
+            return
+        t0 := A_TickCount, dur := 120
+        loop {
+            k := Min(1, (A_TickCount - t0) / dur)
+            e := k * k * (3 - 2 * k)
+            if doA
+                UI.Alpha(a.ng, Round(255 * e))
+            if doB {
+                UI.Alpha(b.ng, Round(225 * e))
+                UI.Alpha(b.old, Round(225 * (1 - e)))
+            }
+            if k >= 1
+                break
+            Sleep(1)
+        }
+    }
+
+    static AddCustom(name, kind, bg, acc, side := "", card := "", bar := "") {
+        id := "u" A_TickCount
+        this.Save({id: id, name: name, kind: kind, bg: bg, acc: acc, side: side, card: card, bar: bar})
+        return id
+    }
+
+    static DelCustom(id) {
+        try IniDelete(INI_FILE, "Themes", id)
+        if this.id = id
+            this.Reapply("graphite")
+    }
+}
+
+class Json {
+    static Parse(s) {
+        p := 1
+        v := this.Val(s, &p)
+        return v
+    }
+
+    static Ws(s, &p) {
+        n := StrLen(s)
+        while p <= n && InStr(" `t`r`n", SubStr(s, p, 1))
+            p += 1
+    }
+
+    static Val(s, &p) {
+        this.Ws(s, &p)
+        c := SubStr(s, p, 1)
+        if c = "{" {
+            m := Map()
+            p += 1
+            this.Ws(s, &p)
+            if SubStr(s, p, 1) = "}" {
+                p += 1
+                return m
+            }
+            loop {
+                this.Ws(s, &p)
+                k := this.Str(s, &p)
+                this.Ws(s, &p)
+                if SubStr(s, p, 1) != ":"
+                    throw Error("JSON: ожидалось «:»")
+                p += 1
+                m[k] := this.Val(s, &p)
+                this.Ws(s, &p)
+                d := SubStr(s, p, 1)
+                p += 1
+                if d = "}"
+                    return m
+                if d != ","
+                    throw Error("JSON: ожидалось «,»")
+            }
+        }
+        if c = "[" {
+            a := []
+            p += 1
+            this.Ws(s, &p)
+            if SubStr(s, p, 1) = "]" {
+                p += 1
+                return a
+            }
+            loop {
+                a.Push(this.Val(s, &p))
+                this.Ws(s, &p)
+                d := SubStr(s, p, 1)
+                p += 1
+                if d = "]"
+                    return a
+                if d != ","
+                    throw Error("JSON: ожидалось «,»")
+            }
+        }
+        if c = '"'
+            return this.Str(s, &p)
+        if SubStr(s, p, 4) = "true" {
+            p += 4
+            return true
+        }
+        if SubStr(s, p, 5) = "false" {
+            p += 5
+            return false
+        }
+        if SubStr(s, p, 4) = "null" {
+            p += 4
+            return ""
+        }
+        if RegExMatch(s, "\G-?\d+(\.\d+)?([eE][+-]?\d+)?", &m, p) {
+            p += m.Len[0]
+            return Number(m[0])
+        }
+        throw Error("JSON: неожиданный символ")
+    }
+
+    static Str(s, &p) {
+        if SubStr(s, p, 1) != '"'
+            throw Error("JSON: ожидалась строка")
+        p += 1
+        out := ""
+        loop {
+            q := RegExMatch(s, '["\\]', , p)
+            if !q
+                throw Error("JSON: строка не закрыта")
+            out .= SubStr(s, p, q - p)
+            ch := SubStr(s, q, 1)
+            if ch = '"' {
+                p := q + 1
+                return out
+            }
+            e := SubStr(s, q + 1, 1)
+            p := q + 2
+            switch e {
+            case "n":
+                out .= "`n"
+            case "r":
+                out .= "`r"
+            case "t":
+                out .= "`t"
+            case "b":
+                out .= "`b"
+            case "f":
+                out .= "`f"
+            case "u":
+                code := Integer("0x" SubStr(s, p, 4))
+                p += 4
+                if code >= 0xD800 && code <= 0xDBFF && SubStr(s, p, 2) = "\u" {
+                    lo := Integer("0x" SubStr(s, p + 2, 4))
+                    p += 6
+                    code := 0x10000 + ((code - 0xD800) << 10) + (lo - 0xDC00)
+                }
+                out .= Chr(code)
+            default:
+                out .= e
+            }
+        }
+    }
+
+    static Q(v) {
+        v := StrReplace(v, "\", "\\")
+        v := StrReplace(v, '"', '\"')
+        v := StrReplace(v, "`r", "")
+        v := StrReplace(v, "`n", "\n")
+        v := StrReplace(v, "`t", "\t")
+        return '"' v '"'
+    }
+}
+
+class Cfg {
+    static Gender := 1
+    static Dis := ""
+    static DisGA := ""
+    static DisZGA := ""
+    static X := 0, Y := 0, OverlayHidden := 0
+    static Fraction := 7
+    static Dimension := 222
+    static Fam := 6
+    static SetTime := "18 00 00"
+    static ZoneMode := 1
+    static GameWin := "GTA5"
+    static MenuKey := "Insert"
+    static IssueDelay := 3000
+    static ClickerEnabled := false, ClickerKey := "XButton1", ClickerInterval := 100, ClickerMode := "hold"
+    static Day := 0, Week := 0, Goal := 20
+    static Days := [0, 0, 0, 0, 0, 0, 0]
+    static CurDate := "", CurWeek := ""
+    static Favs := Map()
+    static Commands := []
+
+    static LoginDefs := [
+        ["/templeader", "templeader"], ["/gm", "gm"], ["/esp 3", "esp"],
+        ["/chide", "chide"], ["/settimelocal", "settime"], ["/dl", "dl"],
+        ["/setdim ", "setdim"], ["/setweatherlocal extrasunny", "weather"],
+        ["/togglesnow 0", "snow"], ["/advtoggle 0", "advtoggle"]
+    ]
+    static Login := Map()
+    static Keys := Map()
+    static LoginHide := Map()
+    static LoginCustom := []
+    static LoginNext := 1
+    static LoginLab := Map("templeader", "/templeader", "gm", "/gm", "esp", "/esp 3", "chide", "/chide"
+        , "settime", "/settime", "dl", "/dl", "setdim", "/setdim", "weather", "/weather", "snow", "/snow", "advtoggle", "/advtoggle")
+
+    static LoginLoad() {
+        this.LoginHide := Map()
+        raw := ""
+        try raw := IniRead(INI_FILE, "Login Hidden")
+        for ln in StrSplit(raw, "`n", "`r") {
+            p := InStr(ln, "=")
+            if p && SubStr(ln, p + 1) = "1"
+                this.LoginHide[SubStr(ln, 1, p - 1)] := true
+        }
+        this.LoginCustom := []
+        this.LoginNext := 1
+        raw := ""
+        try raw := IniRead(INI_FILE, "Login Custom")
+        for ln in StrSplit(raw, "`n", "`r") {
+            p := InStr(ln, "=")
+            if !p
+                continue
+            id := SubStr(ln, 1, p - 1)
+            f := StrSplit(SubStr(ln, p + 1), "|", , 3)
+            if !RegExMatch(id, "^c(\d+)$", &m) || f.Length < 3 || Trim(f[3]) = ""
+                continue
+            this.LoginCustom.Push({id: id, on: (f[1] = "1"), hide: (f[2] = "1"), cmd: Trim(f[3])})
+            this.LoginNext := Max(this.LoginNext, Integer(m[1]) + 1)
+        }
+    }
+
+    static LoginSaveLists() {
+        DirCreate(DATA_DIR)
+        try IniDelete(INI_FILE, "Login Hidden")
+        for k, v in this.LoginHide
+            IniWrite("1", INI_FILE, "Login Hidden", k)
+        try IniDelete(INI_FILE, "Login Custom")
+        for c in this.LoginCustom
+            IniWrite((c.on ? 1 : 0) "|" (c.hide ? 1 : 0) "|" c.cmd, INI_FILE, "Login Custom", c.id)
+    }
+
+
+    static Suffix => (this.Gender = 2) ? "а" : ""
+    static Radius => (this.ZoneMode = 2) ? 150 : 100
+
+    static Load() {
+        DirCreate(DATA_DIR)
+        try FileSetAttrib("-H", DATA_DIR)
+        this.Gender := (ReadInt("gender", "gender2", 0) = 1) ? 2 : 1
+        for d in this.LoginDefs
+            this.Login[d[2]] := ReadInt("Login Commands", d[1], 0)
+        this.LoginLoad()
+        ChatBinds.Load()
+        loop 17
+            this.Keys[A_Index] := IniRead(INI_FILE, "Binds", "KEY" A_Index, "")
+        this.Dis := IniRead(INI_FILE, "Discord", "dis", this.Dis)
+        this.DisGA := IniRead(INI_FILE, "Discord", "gadis", this.DisGA)
+        this.DisZGA := IniRead(INI_FILE, "Discord", "zgadis", this.DisZGA)
+        this.X := ReadInt("Coords", "X", 0)
+        this.Y := ReadInt("Coords", "Y", 0)
+        this.OverlayHidden := ReadInt("Overlay", "Hidden", 0) = 1
+        this.Fraction := ReadInt("Fraction", "Fraction", 7)
+        this.Dimension := ReadInt("Dimension", "Dimension", 222)
+        this.Fam := ReadInt("fam", "fam", 6)
+        this.SetTime := IniRead(INI_FILE, "Settimelocal", "Settimelocal", "18 00 00")
+        this.ZoneMode := ReadInt("Zones", "MODE", 1)
+        this.GameWin := IniRead(INI_FILE, "App", "GameWin", "GTA5")
+        this.MenuKey := IniRead(INI_FILE, "App", "MenuKey", "Insert")
+        this.IssueDelay := Max(0, Min(60000, ReadInt("App", "IssueDelay", 3000)))
+        this.ClickerEnabled := ReadInt("Clicker", "Enabled", 0) = 1
+        this.ClickerKey := IniRead(INI_FILE, "Clicker", "Key", "XButton1")
+        this.ClickerInterval := Max(10, Min(10000, ReadInt("Clicker", "Interval", 100)))
+        this.ClickerMode := IniRead(INI_FILE, "Clicker", "Mode", "hold") = "toggle" ? "toggle" : "hold"
+        this.Goal := Max(1, ReadInt("ANS", "Goal", 20))
+        this.LoadFavs()
+        this.LoadRecent()
+        this.LoadCounter()
+        this.LoadCommands()
+    }
+
+    static Save() {
+        DirCreate(DATA_DIR)
+        IniWrite(this.Gender = 1 ? 1 : 0, INI_FILE, "gender", "gender1")
+        IniWrite(this.Gender = 2 ? 1 : 0, INI_FILE, "gender", "gender2")
+        for d in this.LoginDefs
+            IniWrite(this.Login[d[2]], INI_FILE, "Login Commands", d[1])
+        this.LoginSaveLists()
+        loop 17
+            IniWrite(this.Keys.Get(A_Index, ""), INI_FILE, "Binds", "KEY" A_Index)
+        IniWrite(this.Dis, INI_FILE, "Discord", "dis")
+        IniWrite(this.DisGA, INI_FILE, "Discord", "gadis")
+        IniWrite(this.DisZGA, INI_FILE, "Discord", "zgadis")
+        IniWrite(this.X, INI_FILE, "Coords", "X")
+        IniWrite(this.Y, INI_FILE, "Coords", "Y")
+        IniWrite(this.OverlayHidden, INI_FILE, "Overlay", "Hidden")
+        IniWrite(this.Fraction, INI_FILE, "Fraction", "Fraction")
+        IniWrite(this.Dimension, INI_FILE, "Dimension", "Dimension")
+        IniWrite(this.Fam, INI_FILE, "fam", "fam")
+        IniWrite(this.SetTime, INI_FILE, "Settimelocal", "Settimelocal")
+        IniWrite(this.ZoneMode, INI_FILE, "Zones", "MODE")
+        IniWrite(this.GameWin, INI_FILE, "App", "GameWin")
+        IniWrite(this.MenuKey, INI_FILE, "App", "MenuKey")
+        IniWrite(this.IssueDelay, INI_FILE, "App", "IssueDelay")
+        IniWrite(this.ClickerEnabled ? 1 : 0, INI_FILE, "Clicker", "Enabled")
+        IniWrite(this.ClickerKey, INI_FILE, "Clicker", "Key")
+        IniWrite(this.ClickerInterval, INI_FILE, "Clicker", "Interval")
+        IniWrite(this.ClickerMode, INI_FILE, "Clicker", "Mode")
+        this.SaveCounter()
+    }
+
+    static WD() => (A_WDay = 1) ? 7 : A_WDay - 1
+
+    static LoadCounter() {
+        now := A_Now
+        today := FormatTime(now, "yyyyMMdd")
+        week := FormatTime(now, "YWeek")
+        sameWeek := (IniRead(INI_FILE, "ANS", "Week", "") = week)
+        savedDate := IniRead(INI_FILE, "ANS", "CurrentDateT", "")
+        sameDay := savedDate = today || (sameWeek && savedDate = FormatTime(now, "ddMM"))
+        this.Day := sameDay ? ReadInt("ANS", "DayANS", 0) : 0
+        this.Week := sameWeek ? ReadInt("ANS", "WeekANS", 0) : 0
+        this.Days := [0, 0, 0, 0, 0, 0, 0]
+        if sameWeek {
+            loop 7
+                this.Days[A_Index] := ReadInt("ANS", "WD" A_Index, 0)
+        }
+        wd := this.WD()
+        this.Day := Max(0, this.Day)
+        if this.Day > 0 || this.Days[wd] > 0
+            this.Days[wd] := this.Day
+        this.CurDate := today
+        this.CurWeek := week
+        this.SaveCounter()
+    }
+
+    static RollDay() {
+        now := A_Now
+        today := FormatTime(now, "yyyyMMdd")
+        week := FormatTime(now, "YWeek")
+        if today = this.CurDate && week = this.CurWeek
+            return false
+        this.CurDate := today
+        this.Day := 0
+        if week != this.CurWeek {
+            this.CurWeek := week
+            this.Week := 0
+            this.Days := [0, 0, 0, 0, 0, 0, 0]
+        } else
+            this.Days[this.WD()] := 0
+        return true
+    }
+
+    static CheckDate() {
+        if this.RollDay() {
+            this.SaveCounter()
+            Overlay.Update()
+        }
+    }
+
+    static SaveCounter() {
+        this.RollDay()
+        IniWrite(this.CurDate, INI_FILE, "ANS", "CurrentDateT")
+        IniWrite(this.CurWeek, INI_FILE, "ANS", "Week")
+        IniWrite(this.Day, INI_FILE, "ANS", "DayANS")
+        IniWrite(this.Week, INI_FILE, "ANS", "WeekANS")
+        IniWrite(this.Goal, INI_FILE, "ANS", "Goal")
+        loop 7
+            IniWrite(this.Days[A_Index], INI_FILE, "ANS", "WD" A_Index)
+    }
+
+    static LoadCommands() {
+        this.Commands := []
+        if !FileExist(CMD_FILE)
+            return
+        for line in StrSplit(FileRead(CMD_FILE, "UTF-8"), "`n", "`r")
+            this.Commands.Push(line)
+    }
+
+    static SaveCommands(text) {
+        DirCreate(DATA_DIR)
+        WriteTextFile(CMD_FILE, text)
+        this.LoadCommands()
+    }
+
+    static CommandsText() {
+        text := ""
+        for line in this.Commands
+            text .= (A_Index > 1 ? "`r`n" : "") line
+        return text
+    }
+
+    static LoadFavs() {
+        this.Favs := Map()
+        f := DATA_DIR "\favs.txt"
+        if !FileExist(f)
+            return
+        for line in StrSplit(FileRead(f, "UTF-8"), "`n", "`r") {
+            if line != ""
+                this.Favs[line] := true
+        }
+    }
+
+    static SaveFavs() {
+        text := ""
+        for k, v in this.Favs
+            text .= k "`n"
+        f := DATA_DIR "\favs.txt"
+        if text = "" {
+            if FileExist(f)
+                FileDelete(f)
+            return
+        }
+        DirCreate(DATA_DIR)
+        WriteTextFile(f, text)
+    }
+
+    static IsFav(it) => this.Favs.Has(it.cat "|" it.trig)
+
+    static Recent := []
+
+    static LoadRecent() {
+        this.Recent := []
+        f := DATA_DIR "\recent.txt"
+        if !FileExist(f)
+            return
+        for line in StrSplit(FileRead(f, "UTF-8"), "`n", "`r") {
+            if line != ""
+                this.Recent.Push(line)
+        }
+    }
+
+    static PushRecent(it) {
+        k := it.cat "|" it.trig
+        for i, v in this.Recent {
+            if v = k {
+                this.Recent.RemoveAt(i)
+                break
+            }
+        }
+        this.Recent.InsertAt(1, k)
+        if this.Recent.Length > 40
+            this.Recent.Length := 40
+        text := ""
+        for v in this.Recent
+            text .= v "`n"
+        f := DATA_DIR "\recent.txt"
+        try {
+            if text = "" {
+                if FileExist(f)
+                    FileDelete(f)
+                return
+            }
+            DirCreate(DATA_DIR)
+            WriteTextFile(f, text)
+        }
+    }
+
+    static ToggleFav(it) {
+        k := it.cat "|" it.trig
+        if this.Favs.Has(k)
+            this.Favs.Delete(k)
+        else
+            this.Favs[k] := true
+        this.SaveFavs()
+    }
+}
+
+PickFont() {
+    return FileExist(A_WinDir "\Fonts\bahnschrift.ttf") ? "Bahnschrift" : "Segoe UI"
+}
+
+
+class UI {
+    static BG => Th.s.bg
+    static HEAD => Th.s.card
+    static HOVER => Th.s.sel
+    static FIELD => Th.s.field
+    static LINE => Th.s.line
+    static DIM => Th.s.dim
+    static ACC => Th.s.acc
+    static ACC_D => Th.s.accD
+    static BAD := "e5484d"
+    static BAD_D := "5a2326"
+    static OK := "3fb950"
+    static SIDEBG => Th.s.side
+    static BAR => Th.s.bar
+    static CARDBG => Th.s.card
+    static BLUE => Th.s.accL
+    static Font := PickFont()
+
+    static dragMap := Map(), btnMap := Map()
+    static KeyVals := Map(), KeyHot := Map(), KeyBg := Map(), KeyRight := Map(), KeyCb := Map(), capC := 0
+    static ih := 0
+    static capKey := ""
+
+    static Frame(g, border := "") {
+        if border = ""
+            border := Th.border
+        DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", g.Hwnd, "Int", 33, "Int*", 2, "Int", 4)
+        DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", g.Hwnd, "Int", 20, "Int*", (Th.dark ? 1 : 0), "Int", 4)
+        DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", g.Hwnd, "Int", 34, "Int*", border, "Int", 4)
+    }
+
+    static PickColor(owner, hex := "") {
+        static cust := Buffer(64, 0)
+        c0 := Th.IsHex(hex) ? Integer("0x" hex) : 0x808080
+        cc := Buffer(9 * A_PtrSize, 0)
+        NumPut("UInt", cc.Size, cc, 0)
+        NumPut("Ptr", owner, cc, A_PtrSize)
+        NumPut("UInt", ((c0 & 0xFF) << 16) | (c0 & 0xFF00) | ((c0 >> 16) & 0xFF), cc, 3 * A_PtrSize)
+        NumPut("Ptr", cust.Ptr, cc, 4 * A_PtrSize)
+        NumPut("UInt", 0x103, cc, 5 * A_PtrSize)
+        if !DllCall("comdlg32\ChooseColorW", "Ptr", cc, "Int")
+            return ""
+        v := NumGet(cc, 3 * A_PtrSize, "UInt")
+        return Format("{:02X}{:02X}{:02X}", v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF)
+    }
+
+    static Alpha(g, a) {
+        DllCall("user32\SetLayeredWindowAttributes", "Ptr", g.Hwnd, "UInt", 0, "UChar", a, "UInt", 2)
+    }
+
+    static Font_(g, opts := "s11 norm", color := Th.s.hi) {
+        g.SetFont(opts " c" color, this.Font)
+    }
+
+    static Label(g, x, y, w, h, text, color := Th.s.hi, opts := "s11 norm", bg := "") {
+        this.Font_(g, opts, color)
+        bg := (bg = "") ? this.BG : bg
+        return g.Add("Text", Format("x{} y{} w{} h{} +0x200 Background{}", x, y, w, h, bg), text)
+    }
+
+    static Section(g, x, y, w, text) {
+        a := this.Label(g, x, y, w, 20, text, this.ACC, "s10 bold")
+        b := g.Add("Text", Format("x{} y{} w{} h1 Background{}", x, y + 22, w, this.LINE))
+        return [a, b]
+    }
+
+    static Button(g, x, y, w, h, text, fn, kind := "n") {
+        bg := (kind = "a") ? this.ACC_D : (kind = "d") ? this.BAD_D : this.FIELD
+        hv := (kind = "a") ? this.ACC : (kind = "d") ? this.BAD : this.HOVER
+        this.Font_(g, "s11 norm")
+        c := g.Add("Text", Format("x{} y{} w{} h{} Center +0x200 +0x100 Background{}", x, y, w, h, bg), text)
+        c.OnEvent("Click", (*) => fn())
+        Hover.Add(c, bg, hv)
+        return c
+    }
+
+    static backs := [], fronts := []
+
+    static Forget(g) {
+        hs := []
+        try {
+            for hwnd, c in g
+                hs.Push(hwnd)
+        }
+        tabs := [this.InpBg, this.TogVals, this.TogTxt, this.TogHot, this.TogBg, this.TogStyle, this.TogCb
+            , this.SegVals, this.SegLab, this.SegBg, this.BtnTxt, this.BtnIco, this.BtnKind, this.BtnHot
+            , this.BtnBg, this.BtnBase, this.KeyVals, this.KeyHot, this.KeyBg, this.KeyRight, this.KeyCb
+            , this.dragMap, this.btnMap]
+        for h in hs {
+            for m in tabs {
+                if m.Has(h)
+                    m.Delete(h)
+            }
+        }
+    }
+
+    static ToBack(c) {
+        this.backs.Push(c)
+    }
+
+    static ToFront(c) {
+        this.fronts.Push(c)
+    }
+
+    static ApplyZ(g := 0) {
+        if g {
+            h := DllCall("GetWindow", "Ptr", g.Hwnd, "UInt", 5, "Ptr")
+            while h {
+                st := DllCall("GetWindowLongPtrW", "Ptr", h, "Int", -16, "Ptr")
+                DllCall("SetWindowLongPtrW", "Ptr", h, "Int", -16, "Ptr", st | 0x04000000, "Ptr")
+                h := DllCall("GetWindow", "Ptr", h, "UInt", 2, "Ptr")
+            }
+        }
+        loop this.backs.Length {
+            c := this.backs[this.backs.Length - A_Index + 1]
+            DllCall("SetWindowPos", "Ptr", c.Hwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13)
+        }
+        for c in this.fronts
+            DllCall("SetWindowPos", "Ptr", c.Hwnd, "Ptr", 0, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13)
+        this.backs := []
+        this.fronts := []
+    }
+
+    static CardT := Map(), CardR := Map()
+
+    static Card(g, x, y, w, h, title := "", right := "") {
+        c := g.Add("Text", Format("x{} y{} w{} h{} +0xE", x, y, w, h), "")
+        this.CardT[c.Hwnd] := title
+        this.CardR[c.Hwnd] := right
+        this.ToBack(c)
+        this.CardDraw(c)
+        return c
+    }
+
+    static CardRight(c, right) {
+        if this.CardR.Get(c.Hwnd, "") = right
+            return
+        this.CardR[c.Hwnd] := right
+        this.CardDraw(c)
+    }
+
+    static CardDraw(c) {
+        c.GetPos(, , &pw, &ph)
+        Gfx.SetImage(c, Gfx.CardBitmap(pw, ph, this.CardT[c.Hwnd], this.CardR[c.Hwnd]))
+    }
+
+    static InpBg := Map()
+
+    static Input(g, x, y, w, h, val, opts := "", multi := false, bg := Th.c.bg) {
+        frame := g.Add("Text", Format("x{} y{} w{} h{} +0xE +0x100", x, y, w, h), "")
+        this.InpBg[frame.Hwnd] := bg
+        this.Font_(g, "s11 norm")
+        pad := 12
+        if multi
+            ed := g.Add("Edit", Format("x{} y{} w{} h{} Background{} c{} -E0x200 -Border {}"
+                , x + pad, y + 10, w - 2 * pad, h - 20, this.FIELD, Th.s.hi, opts), val)
+        else {
+            ed := g.Add("Edit", Format("x{} y{} w{} r1 Background{} c{} -E0x200 -Border {}"
+                , x + pad, y, w - 2 * pad, this.FIELD, Th.s.hi, opts), val)
+            frame.GetPos(, &fy, , &fh)
+            ed.GetPos(&ex, , &ew)
+            eh := this.TextH(ed) + 2
+            DllCall("SetWindowPos", "Ptr", ed.Hwnd, "Ptr", 0, "Int", ex, "Int", fy + (fh - eh) // 2, "Int", ew, "Int", eh, "UInt", 0x14)
+        }
+        this.ToBack(frame)
+        this.ToFront(ed)
+        ed.OnEvent("Focus", (*) => UI.InputDraw(frame, true))
+        ed.OnEvent("LoseFocus", (*) => UI.InputDraw(frame, false))
+        frame.OnEvent("Click", (*) => ed.Focus())
+        this.InputDraw(frame, false)
+        return {frame: frame, edit: ed}
+    }
+
+    static TextH(c) {
+        hdc := DllCall("GetDC", "Ptr", c.Hwnd, "Ptr")
+        hf := DllCall("SendMessageW", "Ptr", c.Hwnd, "UInt", 0x31, "Ptr", 0, "Ptr", 0, "Ptr")
+        old := DllCall("SelectObject", "Ptr", hdc, "Ptr", hf, "Ptr")
+        tm := Buffer(80, 0)
+        DllCall("GetTextMetricsW", "Ptr", hdc, "Ptr", tm)
+        DllCall("SelectObject", "Ptr", hdc, "Ptr", old)
+        DllCall("ReleaseDC", "Ptr", c.Hwnd, "Ptr", hdc)
+        return NumGet(tm, 0, "Int")
+    }
+
+    static InputDraw(frame, focus) {
+        frame.GetPos(, , &pw, &ph)
+        Gfx.SetImage(frame, Gfx.InputBitmap(pw, ph, focus, this.InpBg.Get(frame.Hwnd, Th.c.bg)))
+    }
+
+    static TogVals := Map(), TogTxt := Map(), TogHot := Map(), TogBg := Map(), TogStyle := Map(), TogCb := Map()
+
+    static Toggle(g, x, y, w, h, text, val, bg := Th.c.card, cb := "") {
+        c := g.Add("Text", Format("x{} y{} w{} h{} +0xE +0x100", x, y, w, h), "")
+        this.TogVals[c.Hwnd] := val ? 1 : 0
+        this.TogTxt[c.Hwnd] := text
+        this.TogHot[c.Hwnd] := false
+        this.TogBg[c.Hwnd] := bg
+        this.TogStyle[c.Hwnd] := ""
+        if cb
+            this.TogCb[c.Hwnd] := cb
+        Hover.Add(c, "n", "h", "", "", (hot) => UI.TogDraw(c, hot))
+        flip := (*) => UI.TogFlip(c)
+        c.OnEvent("Click", flip)
+        c.OnEvent("DoubleClick", flip)
+        this.TogDraw(c)
+        return c
+    }
+
+    static TogGet(c) => this.TogVals.Get(c.Hwnd, 0)
+
+    static TogSet(c, v) {
+        this.TogVals[c.Hwnd] := v ? 1 : 0
+        this.TogDraw(c)
+        if this.TogCb.Has(c.Hwnd)
+            this.TogCb[c.Hwnd].Call()
+    }
+
+    static RadGrp := Map()
+
+    static Radio(g, x, y, w, h, text, val, grp, style := "male", bg := Th.c.card) {
+        c := g.Add("Text", Format("x{} y{} w{} h{} +0xE +0x100", x, y, w, h), "")
+        this.TogVals[c.Hwnd] := val ? 1 : 0
+        this.TogTxt[c.Hwnd] := text
+        this.TogHot[c.Hwnd] := false
+        this.TogBg[c.Hwnd] := bg
+        this.TogStyle[c.Hwnd] := style
+        this.RadGrp[c.Hwnd] := grp
+        grp.Push(c)
+        Hover.Add(c, "n", "h", "", "", (hot) => UI.TogDraw(c, hot))
+        pick := (*) => UI.RadioPick(c)
+        c.OnEvent("Click", pick)
+        c.OnEvent("DoubleClick", pick)
+        this.TogDraw(c)
+        return c
+    }
+
+    static RadioPick(c) {
+        for o in this.RadGrp[c.Hwnd] {
+            this.TogVals[o.Hwnd] := (o.Hwnd = c.Hwnd) ? 1 : 0
+            this.TogDraw(o)
+        }
+    }
+
+    static TogFlip(c) {
+        this.TogVals[c.Hwnd] := !this.TogVals[c.Hwnd]
+        this.TogDraw(c)
+        if this.TogCb.Has(c.Hwnd)
+            this.TogCb[c.Hwnd].Call()
+    }
+
+    static TogDraw(c, hot := "") {
+        if hot != ""
+            this.TogHot[c.Hwnd] := hot ? true : false
+        c.GetPos(, , &pw, &ph)
+        Gfx.SetImage(c, Gfx.TogBitmap(pw, ph, this.TogTxt[c.Hwnd], this.TogVals[c.Hwnd]
+            , this.TogHot.Get(c.Hwnd, false), this.TogStyle.Get(c.Hwnd, ""), this.TogBg.Get(c.Hwnd, Th.c.card)))
+    }
+
+    static SegVals := Map(), SegLab := Map(), SegBg := Map()
+
+    static Seg(g, x, y, w, h, labels, sel, bg := Th.c.card) {
+        c := g.Add("Text", Format("x{} y{} w{} h{} +0xE +0x100", x, y, w, h), "")
+        this.SegVals[c.Hwnd] := sel
+        this.SegLab[c.Hwnd] := labels
+        this.SegBg[c.Hwnd] := bg
+        pick := (*) => UI.SegClick(c)
+        c.OnEvent("Click", pick)
+        c.OnEvent("DoubleClick", pick)
+        this.SegDraw(c)
+        return c
+    }
+
+    static SegGet(c) => this.SegVals.Get(c.Hwnd, 1)
+
+    static SegSet(c, v) {
+        this.SegVals[c.Hwnd] := v
+        this.SegDraw(c)
+    }
+
+    static SegClick(c) {
+        p := this.CursorIn(c)
+        c.GetPos(, , &pw)
+        n := this.SegLab[c.Hwnd].Length
+        this.SegVals[c.Hwnd] := Min(n, Max(1, Floor(p[1] / (pw / n)) + 1))
+        this.SegDraw(c)
+    }
+
+    static SegDraw(c) {
+        c.GetPos(, , &pw, &ph)
+        Gfx.SetImage(c, Gfx.SegBitmap(pw, ph, this.SegLab[c.Hwnd], this.SegVals[c.Hwnd], this.SegBg[c.Hwnd]))
+    }
+
+    static BtnTxt := Map(), BtnIco := Map(), BtnKind := Map(), BtnHot := Map(), BtnBg := Map(), BtnBase := Map()
+
+    static Btn(g, x, y, w, h, text, fn, kind := "g", bg := Th.c.bg, icon := "") {
+        c := g.Add("Text", Format("x{} y{} w{} h{} +0xE +0x100", x, y, w, h), "")
+        this.BtnTxt[c.Hwnd] := text
+        this.BtnIco[c.Hwnd] := icon
+        this.BtnKind[c.Hwnd] := kind
+        this.BtnHot[c.Hwnd] := false
+        this.BtnBg[c.Hwnd] := bg
+        this.BtnBase[c.Hwnd] := [text, icon, kind]
+        Hover.Add(c, "n", "h", "", "", (hot) => UI.BtnDraw(c, hot))
+        go := (*) => fn()
+        c.OnEvent("Click", go)
+        c.OnEvent("DoubleClick", go)
+        this.BtnDraw(c)
+        return c
+    }
+
+    static BtnDraw(c, hot := "") {
+        if hot != ""
+            this.BtnHot[c.Hwnd] := hot ? true : false
+        c.GetPos(, , &pw, &ph)
+        Gfx.SetImage(c, Gfx.BtnBitmap(pw, ph, this.BtnTxt[c.Hwnd], this.BtnIco[c.Hwnd]
+            , this.BtnKind[c.Hwnd], this.BtnHot.Get(c.Hwnd, false), this.BtnBg[c.Hwnd]))
+    }
+
+    static BtnSet(c, text, icon := "", kind := "") {
+        b := this.BtnBase[c.Hwnd]
+        kind := (kind = "") ? b[3] : kind
+        this.BtnTxt[c.Hwnd] := text
+        this.BtnIco[c.Hwnd] := icon
+        this.BtnKind[c.Hwnd] := kind
+        this.BtnBase[c.Hwnd] := [text, icon, kind]
+        this.BtnDraw(c)
+    }
+
+    static BtnFlash(c, text, ms := 1500) {
+        this.BtnTxt[c.Hwnd] := text
+        this.BtnIco[c.Hwnd] := ""
+        this.BtnKind[c.Hwnd] := "ok"
+        this.BtnDraw(c)
+        SetTimer(() => UI.BtnRestore(c), -ms)
+    }
+
+    static BtnRestore(c) {
+        try {
+            b := this.BtnBase[c.Hwnd]
+            this.BtnTxt[c.Hwnd] := b[1]
+            this.BtnIco[c.Hwnd] := b[2]
+            this.BtnKind[c.Hwnd] := b[3]
+            this.BtnDraw(c)
+        }
+    }
+
+    static PillTxt := Map(), PillIco := Map(), PillKind := Map(), PillHot := Map(), PillBase := Map(), PillBg := Map()
+
+    static Pill(g, x, y, w, h, text, icon, fn, kind := "n", bg := Th.c.bg) {
+        c := g.Add("Text", Format("x{} y{} w{} h{} +0xE +0x100", x, y, w, h), "")
+        this.PillTxt[c.Hwnd] := text
+        this.PillIco[c.Hwnd] := icon
+        this.PillKind[c.Hwnd] := kind
+        this.PillHot[c.Hwnd] := false
+        this.PillBase[c.Hwnd] := [text, icon, kind]
+        this.PillBg[c.Hwnd] := bg
+        Hover.Add(c, "n", "h", "", "", (hot) => UI.PillDraw(c, hot))
+        go := (*) => fn()
+        c.OnEvent("Click", go)
+        c.OnEvent("DoubleClick", go)
+        this.PillDraw(c)
+        return c
+    }
+
+    static PillDraw(c, hot := "") {
+        if hot != ""
+            this.PillHot[c.Hwnd] := hot ? true : false
+        c.GetPos(, , &pw, &ph)
+        Gfx.SetImage(c, Gfx.PillBitmap(pw, ph, this.PillTxt[c.Hwnd], this.PillIco[c.Hwnd]
+            , this.PillKind[c.Hwnd], this.PillHot.Get(c.Hwnd, false), this.PillBg[c.Hwnd]))
+    }
+
+    static CursorIn(c) {
+        pt := Buffer(8, 0)
+        DllCall("GetCursorPos", "Ptr", pt)
+        DllCall("ScreenToClient", "Ptr", c.Hwnd, "Ptr", pt)
+        return [NumGet(pt, 0, "Int"), NumGet(pt, 4, "Int")]
+    }
+
+    static KeyField(g, x, y, w, h, key, bg := Th.c.card, right := true, cb := "") {
+        c := g.Add("Text", Format("x{} y{} w{} h{} +0xE +0x100", x, y, w, h), "")
+        this.KeyVals[c.Hwnd] := key
+        this.KeyHot[c.Hwnd] := false
+        this.KeyBg[c.Hwnd] := bg
+        this.KeyRight[c.Hwnd] := right
+        if cb
+            this.KeyCb[c.Hwnd] := cb
+        Hover.Add(c, "n", "h", "", "", (hot) => UI.KeyDraw(c, hot))
+        go := (*) => UI.KeyCapture(c)
+        c.OnEvent("Click", go)
+        c.OnEvent("DoubleClick", go)
+        this.KeyDraw(c)
+        return c
+    }
+
+    static KeyDraw(c, hot := "") {
+        if hot != ""
+            this.KeyHot[c.Hwnd] := hot ? true : false
+        key := this.KeyVals.Get(c.Hwnd, "")
+        cap := (this.ih && this.capC = c.Hwnd) ? true : false
+        c.GetPos(, , &pw, &ph)
+        Gfx.SetImage(c, Gfx.KeyBitmap(pw, ph, (key = "") ? "" : this.Pretty(key), cap
+            , this.KeyHot.Get(c.Hwnd, false), this.KeyBg.Get(c.Hwnd, Th.c.card), this.KeyRight.Get(c.Hwnd, true)))
+    }
+
+    static KeyGet(c) => this.KeyVals.Get(c.Hwnd, "")
+
+    static KeySet(c, key) {
+        this.KeyVals[c.Hwnd] := key
+        this.KeyShow(c)
+    }
+
+    static Pretty(key) {
+        if key = ""
+            return "—"
+        s := ""
+        while key != "" {
+            ch := SubStr(key, 1, 1)
+            if ch = "^"
+                s .= "Ctrl+"
+            else if ch = "!"
+                s .= "Alt+"
+            else if ch = "+"
+                s .= "Shift+"
+            else if ch = "#"
+                s .= "Win+"
+            else
+                break
+            key := SubStr(key, 2)
+        }
+        return s . key
+    }
+
+    static KeyShow(c) {
+        this.KeyDraw(c)
+    }
+
+    static KeyCapture(c) {
+        if this.ih
+            return
+        this.capC := c.Hwnd
+        this.capKey := this.KeyVals.Get(c.Hwnd, "")
+        Clicker.ignoreFirstLeftUp := true
+        Suspend(true)
+        ih := InputHook("V")
+        ih.KeyOpt("{All}", "N")
+        ih.KeyOpt("{Backspace}{Delete}", "+S")
+        ih.OnKeyDown := (h, vk, sc) => UI.KeyDown(h, vk, sc)
+        ih.OnEnd := (h) => UI.KeyEnd(c)
+        ih.Timeout := 8
+        this.ih := ih
+        this.KeyDraw(c)
+        ih.Start()
+    }
+
+    static KeyDown(h, vk, sc) {
+        name := GetKeyName(Format("vk{:X}sc{:X}", vk, sc))
+        if RegExMatch(name, "i)^(L|R)?(Ctrl|Control|Alt|Shift|Win)$")
+            return
+        if name = "Escape" {
+            h.Stop()
+            return
+        }
+        mods := ""
+        if GetKeyState("Ctrl")
+            mods .= "^"
+        if GetKeyState("Alt")
+            mods .= "!"
+        if GetKeyState("Shift")
+            mods .= "+"
+        if GetKeyState("LWin") || GetKeyState("RWin")
+            mods .= "#"
+        this.capKey := ((name = "Delete" || name = "Backspace") && mods = "") ? "" : mods name
+        h.Stop()
+    }
+
+    static KeyEnd(c) {
+        Suspend(false)
+        this.ih := 0
+        new := this.capKey
+        old := this.KeyVals.Get(c.Hwnd, "")
+        if new != "" && new != old {
+            key := RegExReplace(new, "^[+!^#]+")
+            if RegExMatch(key, "i)^(LButton|RButton|Enter|NumpadEnter)$") {
+                Toast("Эту кнопку нельзя назначить на хоткей", 3200, 0x4D48E5)
+                new := old
+            } else {
+                owner := Settings.KeyOwner(new, c)
+                if owner != "" {
+                    Toast("Клавиша «" this.Pretty(new) "» уже назначена: " owner, 3200, 0x4D48E5)
+                    new := old
+                }
+            }
+        }
+        this.KeyVals[c.Hwnd] := new
+        this.KeyShow(c)
+        if new != old && this.KeyCb.Has(c.Hwnd)
+            SetTimer(this.KeyCb[c.Hwnd].Bind(c), -1)
+    }
+
+    static Drag(ctrl, g, btns := "") {
+        this.dragMap[ctrl.Hwnd] := g.Hwnd
+        this.btnMap[ctrl.Hwnd] := btns ? btns : []
+    }
+
+    static OnLDown(wParam, lParam, msg, hwnd) {
+        if Settings.g && Settings.gridc && Settings.cur = "cheat" && Settings.hsMode = "grid" && hwnd = Settings.gridc.Hwnd {
+            Settings.gridc.GetPos(, , &w)
+            if (lParam & 0xFFFF) >= w - 14 * A_ScreenDPI / 96 && Settings.GridMax() > 0 {
+                SetTimer(() => Settings.GridDrag(), -1)
+                return 0
+            }
+        }
+        if Settings.g && Settings.bindBar && Settings.cur = "binds" && hwnd = Settings.bindBar.Hwnd {
+            SetTimer(() => Settings.BindBarDrag(), -1)
+            return 0
+        }
+        if !UI.dragMap.Has(hwnd)
+            return
+        x := lParam & 0xFFFF
+        for b in UI.btnMap.Get(hwnd, []) {
+            b[1].GetPos(&bx, , &bw)
+            if x >= bx && x < bx + bw {
+                SetTimer(b[2], -1)
+                return
+            }
+        }
+        PostMessage(0xA1, 2, 0, , "ahk_id " UI.dragMap[hwnd])
+    }
+
+    static Dark(ctrl) {
+        DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", (Th.dark ? "DarkMode_Explorer" : "Explorer"), "Ptr", 0)
+    }
+}
+
+class Gfx {
+    static tok := 0, fam := 0, ifam := 0, sf := 0
+
+    static Init() {
+        if this.tok
+            return true
+        DllCall("LoadLibrary", "Str", "gdiplus")
+        si := Buffer(A_PtrSize = 8 ? 24 : 16, 0)
+        NumPut("UInt", 1, si)
+        tok := 0
+        if DllCall("gdiplus\GdiplusStartup", "Ptr*", &tok, "Ptr", si, "Ptr", 0)
+            return false
+        this.tok := tok
+        fm := 0
+        DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", UI.Font, "Ptr", 0, "Ptr*", &fm)
+        if !fm
+            DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe UI", "Ptr", 0, "Ptr*", &fm)
+        if !fm
+            DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Arial", "Ptr", 0, "Ptr*", &fm)
+        this.fam := fm
+        im := 0
+        DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe MDL2 Assets", "Ptr", 0, "Ptr*", &im)
+        this.ifam := im
+        tf := 0
+        DllCall("gdiplus\GdipStringFormatGetGenericTypographic", "Ptr*", &tf)
+        this.sf := tf
+        return true
+    }
+
+    static Render(w, h, fn, bg := Th.c.bg) {
+        if !this.Init() || !this.fam
+            return 0
+        w := Max(1, Round(w)), h := Max(1, Round(h))
+        bmp := 0, gr := 0, hbm := 0
+        DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", w, "Int", h, "Int", 0, "Int", 0x22009, "Ptr", 0, "Ptr*", &bmp)
+        if !bmp
+            return 0
+        DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", bmp, "Ptr*", &gr)
+        DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", gr, "Int", 4)
+        DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", gr, "Int", 5)
+        DllCall("gdiplus\GdipGraphicsClear", "Ptr", gr, "UInt", bg)
+        s := A_ScreenDPI / 96
+        cx := {gr: gr, w: w, h: h, s: s, fm: this.Font(14 * s), fs: this.Font(13 * s), fc: Map()}
+        fn.Call(cx)
+        DllCall("gdiplus\GdipDeleteFont", "Ptr", cx.fm)
+        DllCall("gdiplus\GdipDeleteFont", "Ptr", cx.fs)
+        for k, f in cx.fc
+            DllCall("gdiplus\GdipDeleteFont", "Ptr", f)
+        DllCall("gdiplus\GdipDeleteGraphics", "Ptr", gr)
+        DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", bmp, "Ptr*", &hbm, "UInt", bg)
+        DllCall("gdiplus\GdipDisposeImage", "Ptr", bmp)
+        return hbm
+    }
+
+    static SetImage(c, hbm) {
+        if !hbm
+            return
+        h := c.Hwnd
+        if !(DllCall("GetWindowLongPtrW", "Ptr", h, "Int", -16, "Ptr") & 0x10000000) {
+            old := DllCall("SendMessageW", "Ptr", h, "UInt", 0x172, "Ptr", 0, "Ptr", hbm, "Ptr")
+            if old
+                DllCall("DeleteObject", "Ptr", old)
+            return
+        }
+        c.GetPos(, , &pw, &ph)
+        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 0, "Ptr", 0)
+        old := DllCall("SendMessageW", "Ptr", h, "UInt", 0x172, "Ptr", 0, "Ptr", hbm, "Ptr")
+        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
+        hdc := DllCall("GetDC", "Ptr", h, "Ptr")
+        mdc := DllCall("CreateCompatibleDC", "Ptr", hdc, "Ptr")
+        prev := DllCall("SelectObject", "Ptr", mdc, "Ptr", hbm, "Ptr")
+        DllCall("BitBlt", "Ptr", hdc, "Int", 0, "Int", 0, "Int", pw, "Int", ph, "Ptr", mdc, "Int", 0, "Int", 0, "UInt", 0xCC0020)
+        DllCall("SelectObject", "Ptr", mdc, "Ptr", prev)
+        DllCall("DeleteDC", "Ptr", mdc)
+        DllCall("ReleaseDC", "Ptr", h, "Ptr", hdc)
+        if old
+            DllCall("DeleteObject", "Ptr", old)
+    }
+
+    static RectF(x, y, w, h) {
+        b := Buffer(16, 0)
+        NumPut("Float", x, "Float", y, "Float", w, "Float", h, b)
+        return b
+    }
+
+    static Font(px, style := 0, fam := 0) {
+        f := 0
+        DllCall("gdiplus\GdipCreateFont", "Ptr", fam ? fam : this.fam, "Float", px, "Int", style, "Int", 2, "Ptr*", &f)
+        return f
+    }
+
+    static F(cx, px, bold := false) {
+        k := px "|" (bold ? 1 : 0)
+        if !cx.fc.Has(k)
+            cx.fc[k] := this.Font(px * cx.s, bold ? 1 : 0)
+        return cx.fc[k]
+    }
+
+    static Path(x, y, w, h, r) {
+        pt := 0
+        DllCall("gdiplus\GdipCreatePath", "Int", 0, "Ptr*", &pt)
+        r := Max(0.5, Min(r, w / 2, h / 2))
+        d := r * 2
+        DllCall("gdiplus\GdipAddPathArc", "Ptr", pt, "Float", x, "Float", y, "Float", d, "Float", d, "Float", 180, "Float", 90)
+        DllCall("gdiplus\GdipAddPathArc", "Ptr", pt, "Float", x + w - d, "Float", y, "Float", d, "Float", d, "Float", 270, "Float", 90)
+        DllCall("gdiplus\GdipAddPathArc", "Ptr", pt, "Float", x + w - d, "Float", y + h - d, "Float", d, "Float", d, "Float", 0, "Float", 90)
+        DllCall("gdiplus\GdipAddPathArc", "Ptr", pt, "Float", x, "Float", y + h - d, "Float", d, "Float", d, "Float", 90, "Float", 90)
+        DllCall("gdiplus\GdipClosePathFigure", "Ptr", pt)
+        return pt
+    }
+
+    static Brush(argb) {
+        br := 0
+        DllCall("gdiplus\GdipCreateSolidFill", "UInt", argb, "Ptr*", &br)
+        return br
+    }
+
+    static Pen(argb, wid, dash := false) {
+        pn := 0
+        DllCall("gdiplus\GdipCreatePen1", "UInt", argb, "Float", wid, "Int", 2, "Ptr*", &pn)
+        if dash {
+            arr := Buffer(8, 0)
+            NumPut("Float", 3, "Float", 3, arr)
+            DllCall("gdiplus\GdipSetPenDashArray", "Ptr", pn, "Ptr", arr, "Int", 2)
+        }
+        return pn
+    }
+
+    static Rect(gr, x, y, w, h, argb) {
+        br := this.Brush(argb)
+        DllCall("gdiplus\GdipFillRectangle", "Ptr", gr, "Ptr", br, "Float", x, "Float", y, "Float", w, "Float", h)
+        DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
+    }
+
+    static FillRR(gr, x, y, w, h, r, argb) {
+        pt := this.Path(x, y, w, h, r)
+        br := this.Brush(argb)
+        DllCall("gdiplus\GdipFillPath", "Ptr", gr, "Ptr", br, "Ptr", pt)
+        DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
+        DllCall("gdiplus\GdipDeletePath", "Ptr", pt)
+    }
+
+    static StrokeRR(gr, x, y, w, h, r, argb, wid, dash := false) {
+        pt := this.Path(x, y, w, h, r)
+        pn := this.Pen(argb, wid, dash)
+        DllCall("gdiplus\GdipDrawPath", "Ptr", gr, "Ptr", pn, "Ptr", pt)
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pn)
+        DllCall("gdiplus\GdipDeletePath", "Ptr", pt)
+    }
+
+    static FillEllipse(gr, x, y, d, argb) {
+        br := this.Brush(argb)
+        DllCall("gdiplus\GdipFillEllipse", "Ptr", gr, "Ptr", br, "Float", x, "Float", y, "Float", d, "Float", d)
+        DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
+    }
+
+    static StrokeEllipse(gr, x, y, d, argb, wid) {
+        pn := this.Pen(argb, wid)
+        DllCall("gdiplus\GdipDrawEllipse", "Ptr", gr, "Ptr", pn, "Float", x, "Float", y, "Float", d, "Float", d)
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pn)
+    }
+
+    static Arc(gr, x, y, d, a0, sweep, argb, wid) {
+        pn := this.Pen(argb, wid)
+        DllCall("gdiplus\GdipSetPenStartCap", "Ptr", pn, "Int", 2)
+        DllCall("gdiplus\GdipSetPenEndCap", "Ptr", pn, "Int", 2)
+        DllCall("gdiplus\GdipDrawArc", "Ptr", gr, "Ptr", pn, "Float", x, "Float", y, "Float", d, "Float", d, "Float", a0, "Float", sweep)
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pn)
+    }
+
+    static Line(gr, x1, y1, x2, y2, argb, wid) {
+        pn := this.Pen(argb, wid)
+        DllCall("gdiplus\GdipSetPenStartCap", "Ptr", pn, "Int", 2)
+        DllCall("gdiplus\GdipSetPenEndCap", "Ptr", pn, "Int", 2)
+        DllCall("gdiplus\GdipDrawLine", "Ptr", gr, "Ptr", pn, "Float", x1, "Float", y1, "Float", x2, "Float", y2)
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pn)
+    }
+
+    static ClipRect(gr, x, y, w, h) {
+        DllCall("gdiplus\GdipSetClipRect", "Ptr", gr, "Float", x, "Float", y, "Float", w, "Float", h, "Int", 0)
+    }
+
+    static ClipOff(gr) {
+        DllCall("gdiplus\GdipResetClip", "Ptr", gr)
+    }
+
+    static TextSize(gr, font, str) {
+        lay := this.RectF(0, 0, 2000, 200)
+        bnd := Buffer(16, 0)
+        DllCall("gdiplus\GdipMeasureString", "Ptr", gr, "WStr", str, "Int", -1, "Ptr", font, "Ptr", lay, "Ptr", this.sf, "Ptr", bnd, "Ptr", 0, "Ptr", 0)
+        return [NumGet(bnd, 8, "Float"), NumGet(bnd, 12, "Float")]
+    }
+
+    static TextXY(gr, font, str, x, y, argb) {
+        rc := this.RectF(Round(x), Round(y), 2000, 200)
+        br := this.Brush(argb)
+        DllCall("gdiplus\GdipDrawString", "Ptr", gr, "WStr", str, "Int", -1, "Ptr", font, "Ptr", rc, "Ptr", this.sf, "Ptr", br)
+        DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
+    }
+
+    static TextIn(gr, font, str, rx, ry, rw, rh, argb) {
+        sz := this.TextSize(gr, font, str)
+        this.TextXY(gr, font, str, rx + (rw - sz[1]) / 2, ry + (rh - sz[2]) / 2, argb)
+    }
+
+    static TextAt(gr, font, str, x, rh, argb) {
+        sz := this.TextSize(gr, font, str)
+        this.TextXY(gr, font, str, x, (rh - sz[2]) / 2, argb)
+    }
+
+    static TextAtY(gr, font, str, x, ry, rh, argb) {
+        sz := this.TextSize(gr, font, str)
+        this.TextXY(gr, font, str, x, ry + (rh - sz[2]) / 2, argb)
+    }
+
+    static TextRY(gr, font, str, xr, ry, rh, argb) {
+        sz := this.TextSize(gr, font, str)
+        this.TextXY(gr, font, str, xr - sz[1], ry + (rh - sz[2]) / 2, argb)
+    }
+
+    static PrefW(gr, font, str) {
+        if str = ""
+            return 0
+        return this.TextSize(gr, font, str "|")[1] - this.TextSize(gr, font, "|")[1]
+    }
+
+    static TextHl(gr, font, str, x, y, terms, argb, hcol := Th.c.accL) {
+        n := StrLen(str)
+        if n = 0
+            return
+        mark := []
+        loop n
+            mark.Push(0)
+        any := false
+        for t in terms {
+            if t = ""
+                continue
+            p := InStr(str, t, false, 1)
+            while p {
+                any := true
+                loop StrLen(t) {
+                    if p + A_Index - 1 <= n
+                        mark[p + A_Index - 1] := 1
+                }
+                p := InStr(str, t, false, p + StrLen(t))
+            }
+        }
+        if !any {
+            this.TextXY(gr, font, str, x, y, argb)
+            return
+        }
+        i := 1
+        while i <= n {
+            j := i
+            m := mark[i]
+            while j < n && mark[j + 1] = m
+                j++
+            seg := SubStr(str, i, j - i + 1)
+            this.TextXY(gr, font, seg, x + this.PrefW(gr, font, SubStr(str, 1, i - 1)), y, m ? hcol : argb)
+            i := j + 1
+        }
+    }
+
+    static Fit(gr, font, str, maxw) {
+        str := SubStr(str, 1, 160)
+        if this.TextSize(gr, font, str)[1] <= maxw
+            return str
+        lo := 0, hi := StrLen(str)
+        while lo < hi {
+            mid := (lo + hi + 1) // 2
+            if this.TextSize(gr, font, SubStr(str, 1, mid) "…")[1] <= maxw
+                lo := mid
+            else
+                hi := mid - 1
+        }
+        return SubStr(str, 1, lo) "…"
+    }
+
+    static Wrap(gr, font, text, maxw) {
+        lines := []
+        cur := ""
+        for w in StrSplit(RegExReplace(text, "\s+", " "), " ") {
+            if w = ""
+                continue
+            nxt := (cur = "") ? w : cur " " w
+            if this.TextSize(gr, font, nxt)[1] <= maxw {
+                cur := nxt
+                continue
+            }
+            if cur != ""
+                lines.Push(cur)
+            cur := w
+            while StrLen(cur) > 1 && this.TextSize(gr, font, cur)[1] > maxw {
+                lo := 1
+                hi := StrLen(cur) - 1
+                while lo < hi {
+                    mid := (lo + hi + 1) // 2
+                    if this.TextSize(gr, font, SubStr(cur, 1, mid))[1] <= maxw
+                        lo := mid
+                    else
+                        hi := mid - 1
+                }
+                lines.Push(SubStr(cur, 1, lo))
+                cur := SubStr(cur, lo + 1)
+            }
+        }
+        if cur != ""
+            lines.Push(cur)
+        return lines
+    }
+
+    static IPen(argb, wid) {
+        pn := this.Pen(argb, wid)
+        DllCall("gdiplus\GdipSetPenStartCap", "Ptr", pn, "Int", 2)
+        DllCall("gdiplus\GdipSetPenEndCap", "Ptr", pn, "Int", 2)
+        DllCall("gdiplus\GdipSetPenLineJoin", "Ptr", pn, "Int", 2)
+        return pn
+    }
+
+    static Scl(pts, ox, oy, k) {
+        out := []
+        for i, v in pts
+            out.Push(Mod(i, 2) ? ox + v * k : oy + v * k)
+        return out
+    }
+
+    static Poly(gr, pn, pts, closed := false) {
+        n := pts.Length // 2
+        b := Buffer(n * 8, 0)
+        for i, v in pts
+            NumPut("Float", v, b, (i - 1) * 4)
+        DllCall(closed ? "gdiplus\GdipDrawPolygon" : "gdiplus\GdipDrawLines", "Ptr", gr, "Ptr", pn, "Ptr", b, "Int", n)
+    }
+
+    static FillPoly(gr, pts, argb) {
+        n := pts.Length // 2
+        b := Buffer(n * 8, 0)
+        for i, v in pts
+            NumPut("Float", v, b, (i - 1) * 4)
+        br := this.Brush(argb)
+        DllCall("gdiplus\GdipFillPolygon", "Ptr", gr, "Ptr", br, "Ptr", b, "Int", n, "Int", 0)
+        DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
+    }
+
+    static Icon(gr, name, ox, oy, sz, col, bg, wid := 1.8) {
+        k := sz / 24
+        lw := wid * k
+        pn := this.IPen(col, lw)
+        Rc := (x, y, ww, hh, rad) => Gfx.StrokeRR(gr, ox + x * k, oy + y * k, ww * k, hh * k, rad * k, col, lw)
+        Ls := (x1, y1, x2, y2) => DllCall("gdiplus\GdipDrawLine", "Ptr", gr, "Ptr", pn, "Float", ox + x1 * k, "Float", oy + y1 * k, "Float", ox + x2 * k, "Float", oy + y2 * k)
+        El := (x, y, ww, hh) => DllCall("gdiplus\GdipDrawEllipse", "Ptr", gr, "Ptr", pn, "Float", ox + x * k, "Float", oy + y * k, "Float", ww * k, "Float", hh * k)
+        Dt := (x, y, dd) => Gfx.FillEllipse(gr, ox + (x - dd / 2) * k, oy + (y - dd / 2) * k, dd * k, col)
+        Pl := (pts, closed := false) => Gfx.Poly(gr, pn, Gfx.Scl(pts, ox, oy, k), closed)
+
+        switch name {
+        case "main":
+            Pl([3, 11.5, 12, 4, 21, 11.5])
+            Pl([5.5, 10, 5.5, 20, 18.5, 20, 18.5, 10])
+            Pl([10, 20, 10, 14.5, 14, 14.5, 14, 20])
+        case "star":
+            Pl([12.0, 3.0, 14.47, 9.1, 21.04, 9.56, 15.99, 13.8, 17.58, 20.19, 12.0, 16.7, 6.42, 20.19, 8.01, 13.8, 2.96, 9.56, 9.53, 9.1], true)
+        case "keys":
+            Rc(2, 6, 20, 12, 3)
+            Dt(6.5, 10, 1.7)
+            Dt(10.5, 10, 1.7)
+            Dt(14.5, 10, 1.7)
+            Dt(18, 10, 1.7)
+            Ls(7.5, 14.2, 16.5, 14.2)
+        case "set":
+            Ls(3, 6.5, 21, 6.5)
+            Ls(3, 12, 21, 12)
+            Ls(3, 17.5, 21, 17.5)
+            for kn in [[8, 6.5], [16, 12], [10.5, 17.5]] {
+                Gfx.FillEllipse(gr, ox + (kn[1] - 2.6) * k, oy + (kn[2] - 2.6) * k, 5.2 * k, bg)
+                El(kn[1] - 2.6, kn[2] - 2.6, 5.2, 5.2)
+            }
+        case "ev":
+            Ls(5.5, 3.5, 5.5, 21)
+            Pl([5.5, 4.5, 19, 4.5, 15.5, 8.5, 19, 12.5, 5.5, 12.5])
+        case "iss", "table":
+            Rc(3, 5, 18, 14, 2.5)
+            Ls(3, 10, 21, 10)
+            Ls(9.5, 10, 9.5, 19)
+        case "cheat":
+            Rc(5, 3, 14, 18, 2.5)
+            Ls(9, 8, 15, 8)
+            Ls(9, 12, 15, 12)
+            Ls(9, 16, 12.5, 16)
+        case "book":
+            Pl([12, 6, 9, 4.5, 3.5, 4.5, 3.5, 18, 9, 18, 12, 19.5, 15, 18, 20.5, 18, 20.5, 4.5, 15, 4.5, 12, 6])
+            Ls(12, 6, 12, 19.5)
+        case "ticket":
+            Pl([4, 5, 20, 5, 20, 9, 18, 9, 18, 15, 20, 15, 20, 19, 4, 19, 4, 15, 6, 15, 6, 9, 4, 9], true)
+            Ls(11, 6.5, 11, 8.5)
+            Ls(11, 11, 11, 13)
+            Ls(11, 15.5, 11, 17.5)
+        case "car":
+            Pl([4, 10, 6, 5, 18, 5, 20, 10, 20, 17, 4, 17, 4, 10], true)
+            Ls(4, 10, 20, 10)
+            Ls(7, 17, 7, 19)
+            Ls(17, 17, 17, 19)
+            Dt(7.5, 13.5, 2)
+            Dt(16.5, 13.5, 2)
+        case "briefcase":
+            Rc(3, 8, 18, 12, 2)
+            Pl([9, 8, 9, 4, 15, 4, 15, 8])
+            Ls(3, 13, 21, 13)
+            Ls(12, 12, 12, 15)
+        case "skill":
+            El(8, 3, 8, 8)
+            Pl([5, 20, 5, 17, 8, 14, 16, 14, 19, 17, 19, 20])
+            Pl([16.5, 7, 18, 8.5, 20, 9, 18, 9.5, 16.5, 11, 16, 9.5, 14, 9, 16, 8.5], true)
+        case "clothes":
+            Pl([8.5, 4, 3, 7.5, 5, 11.5, 7.5, 10.5, 7.5, 20, 16.5, 20, 16.5, 10.5, 19, 11.5, 21, 7.5, 15.5, 4], true)
+            DllCall("gdiplus\GdipDrawArc", "Ptr", gr, "Ptr", pn, "Float", ox + 8.5 * k, "Float", oy + 1.5 * k
+                , "Float", 7 * k, "Float", 5 * k, "Float", 0, "Float", 180)
+        case "save":
+            Rc(3.5, 3.5, 17, 17, 2.5)
+            Pl([7.5, 3.5, 7.5, 8.5, 15.5, 8.5, 15.5, 3.5])
+            Rc(7, 13.5, 10, 7, 1)
+        case "check":
+            Pl([5, 12.5, 10, 17.5, 19.5, 7])
+        case "pin":
+            DllCall("gdiplus\GdipDrawArc", "Ptr", gr, "Ptr", pn, "Float", ox + 5.5 * k, "Float", oy + 3 * k
+                , "Float", 13 * k, "Float", 13 * k, "Float", 150, "Float", 240)
+            Pl([6.37, 12.75, 12, 21, 17.63, 12.75])
+            El(10, 7.5, 4, 4)
+        case "term":
+            Rc(3, 4.5, 18, 15, 3)
+            Pl([7, 9.5, 10, 12, 7, 14.5])
+            Ls(12.5, 14.5, 17, 14.5)
+        case "msg":
+            Rc(3, 4, 18, 13, 3.5)
+            Pl([8.5, 17, 8.5, 20.5, 12.5, 17])
+        case "shield":
+            Pl([12, 3, 19.5, 6, 19.5, 12.5, 12, 21, 4.5, 12.5, 4.5, 6], true)
+        case "headset":
+            DllCall("gdiplus\GdipDrawArc", "Ptr", gr, "Ptr", pn, "Float", ox + 4 * k, "Float", oy + 4 * k
+                , "Float", 16 * k, "Float", 16 * k, "Float", 180, "Float", 180)
+            Rc(3, 12, 4.5, 7, 2)
+            Rc(16.5, 12, 4.5, 7, 2)
+        case "user":
+            El(8, 3.5, 8, 8)
+            DllCall("gdiplus\GdipDrawArc", "Ptr", gr, "Ptr", pn, "Float", ox + 4 * k, "Float", oy + 14 * k
+                , "Float", 16 * k, "Float", 14 * k, "Float", 180, "Float", 180)
+        case "male":
+            El(3.5, 9.5, 11, 11)
+            Ls(11.5, 12.5, 19.5, 4.5)
+            Pl([14.5, 4.5, 19.5, 4.5, 19.5, 9.5])
+        case "female":
+            El(6.5, 3, 11, 11)
+            Ls(12, 14, 12, 21)
+            Ls(8.5, 18, 15.5, 18)
+        case "search":
+            El(3, 3, 13, 13)
+            Ls(14.5, 14.5, 20.5, 20.5)
+        case "bolt":
+            Pl([13, 3, 5.5, 13.5, 11.5, 13.5, 10.5, 21, 18.5, 10, 12.5, 10], true)
+        case "plus":
+            Ls(12, 5, 12, 19)
+            Ls(5, 12, 19, 12)
+        case "minus":
+            Ls(5, 12, 19, 12)
+        case "play":
+            Pl([7, 4.5, 19, 12, 7, 19.5], true)
+        case "stop":
+            Rc(6, 6, 12, 12, 2)
+        case "list":
+            Ls(8.5, 6.5, 20, 6.5)
+            Ls(8.5, 12, 20, 12)
+            Ls(8.5, 17.5, 20, 17.5)
+            Dt(4.5, 6.5, 1.7)
+            Dt(4.5, 12, 1.7)
+            Dt(4.5, 17.5, 1.7)
+        case "pencil":
+            Pl([4, 20, 4.8, 15.6, 15.5, 4.9, 19.1, 8.5, 8.4, 19.2], true)
+            Ls(13.2, 7.2, 16.8, 10.8)
+        case "trash":
+            Ls(4, 7, 20, 7)
+            Pl([9, 7, 9, 4, 15, 4, 15, 7])
+            Pl([6.5, 7, 7.5, 20, 16.5, 20, 17.5, 7])
+        case "power":
+            DllCall("gdiplus\GdipDrawArc", "Ptr", gr, "Ptr", pn, "Float", ox + 5 * k, "Float", oy + 5.5 * k
+                , "Float", 14 * k, "Float", 14 * k, "Float", 310, "Float", 280)
+            Ls(12, 3.5, 12, 12)
+        case "reload":
+            DllCall("gdiplus\GdipDrawArc", "Ptr", gr, "Ptr", pn, "Float", ox + 4.5 * k, "Float", oy + 5 * k
+                , "Float", 15 * k, "Float", 15 * k, "Float", 0, "Float", 270)
+            Pl([9, 2.5, 12.5, 5, 9, 7.5])
+        case "eye":
+            Pl([2, 12, 6, 7.5, 12, 5.5, 18, 7.5, 22, 12, 18, 16.5, 12, 18.5, 6, 16.5], true)
+            El(9.5, 9.5, 5, 5)
+        case "chev":
+            Pl([9.5, 6, 15.5, 12, 9.5, 18])
+        case "back":
+            Ls(19, 12, 5, 12)
+            Pl([10.5, 6.5, 5, 12, 10.5, 17.5])
+        case "download":
+            Ls(12, 4, 12, 15)
+            Pl([7, 10.5, 12, 15.5, 17, 10.5])
+            Ls(5, 20, 19, 20)
+        case "upload":
+            Ls(12, 16, 12, 5)
+            Pl([7, 9.5, 12, 4.5, 17, 9.5])
+            Ls(5, 20, 19, 20)
+        case "palette":
+            El(3, 3, 18, 18)
+            Dt(8, 9.5, 1.8)
+            Dt(12.5, 7, 1.8)
+            Dt(16.5, 10, 1.8)
+            Dt(8.5, 14.5, 1.8)
+        case "close":
+            Ls(6.5, 6.5, 17.5, 17.5)
+            Ls(17.5, 6.5, 6.5, 17.5)
+            case "home2":
+    Pl([3, 11.5, 12, 4, 21, 11.5])
+    Rc(6, 11, 12, 9, 2)
+    Ls(12, 20, 12, 15)
+
+        }
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pn)
+    }
+
+    static Star(gr, x0, y0, r, argb, filled, wid := 1.5) {
+        b := Buffer(80, 0)
+        loop 10 {
+            a := ((A_Index - 1) * 36 - 90) * 0.017453292519943295
+            rad := Mod(A_Index, 2) ? r : r * 0.44
+            NumPut("Float", x0 + rad * Cos(a), "Float", y0 + rad * Sin(a), b, (A_Index - 1) * 8)
+        }
+        if filled {
+            br := this.Brush(argb)
+            DllCall("gdiplus\GdipFillPolygon", "Ptr", gr, "Ptr", br, "Ptr", b, "Int", 10, "Int", 0)
+            DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
+        } else {
+            pn := this.IPen(argb, wid)
+            DllCall("gdiplus\GdipDrawPolygon", "Ptr", gr, "Ptr", pn, "Ptr", b, "Int", 10)
+            DllCall("gdiplus\GdipDeletePen", "Ptr", pn)
+        }
+    }
+
+    static Arrow(gr, cx0, cy0, dir, sz, argb, wid) {
+        pn := this.IPen(argb, wid)
+        h := sz / 2
+        if dir = "up" {
+            this.Poly(gr, pn, [cx0, cy0 + h, cx0, cy0 - h])
+            this.Poly(gr, pn, [cx0 - h * 0.7, cy0 - h * 0.2, cx0, cy0 - h, cx0 + h * 0.7, cy0 - h * 0.2])
+        } else if dir = "down" {
+            this.Poly(gr, pn, [cx0, cy0 - h, cx0, cy0 + h])
+            this.Poly(gr, pn, [cx0 - h * 0.7, cy0 + h * 0.2, cx0, cy0 + h, cx0 + h * 0.7, cy0 + h * 0.2])
+        } else {
+            this.Poly(gr, pn, [cx0 + h, cy0 - h * 0.8, cx0 + h, cy0 + h * 0.2, cx0 - h, cy0 + h * 0.2])
+            this.Poly(gr, pn, [cx0 - h * 0.35, cy0 - h * 0.35, cx0 - h, cy0 + h * 0.2, cx0 - h * 0.35, cy0 + h * 0.75])
+        }
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pn)
+    }
+
+    static Cap(cx, x, y, w, h, txt, font, hot := false, col := Th.c.txt, hcol := 0) {
+        s := cx.s
+        r := Min(6 * s, h / 3)
+        this.FillRR(cx.gr, x, y + 3 * s, w, h, r, 0xFF111111)
+        this.FillRR(cx.gr, x, y, w, h, r, hot ? Th.c.hov2 : Th.c.line2)
+        if IsObject(hcol) {
+            sz := this.TextSize(cx.gr, font, txt)
+            this.TextHl(cx.gr, font, txt, x + (w - sz[1]) / 2, y + (h - sz[2]) / 2, hcol, col)
+        } else
+            this.TextIn(cx.gr, font, txt, x, y, w, h, col)
+    }
+
+    static KeyBitmap(w, h, txt, cap, hot, bg := Th.c.card, right := true) => this.Render(w, h, (cx) => Gfx.DrawKey(cx, txt, cap, hot, right), bg)
+
+    static DrawKey(cx, txt, cap, hot, right) {
+        s := cx.s
+        gr := cx.gr
+        ch := (cx.h >= 33 * s) ? 26 * s : 22 * s
+        y := (cx.h - ch - 3 * s) / 2
+        fnt := this.F(cx, 12, true)
+        if cap {
+            lab := "нажмите клавишу…"
+            pw := Min(cx.w, this.TextSize(gr, cx.fm, lab)[1] + 28 * s)
+            px := right ? cx.w - pw : (cx.w - pw) / 2
+            this.FillRR(gr, px, y, pw, ch + 3 * s, 7 * s, Th.c.selC)
+            this.StrokeRR(gr, px + 0.5, y + 0.5, pw - 1, ch + 3 * s - 1, 7 * s, Th.c.acc, 1)
+            this.TextIn(gr, cx.fm, lab, px, y, pw, ch + 3 * s, Th.c.accL)
+            return
+        }
+        parts := []
+        if txt = ""
+            parts.Push("—")
+        else {
+            for t in StrSplit(txt, "+") {
+                if t != ""
+                    parts.Push(StrLen(t) = 1 ? StrUpper(t) : t)
+            }
+        }
+        ws := []
+        gap := 14 * s
+        tot := gap * (parts.Length - 1)
+        for t in parts {
+            cw := Max(27 * s, this.TextSize(gr, fnt, t)[1] + 20 * s)
+            ws.Push(cw)
+            tot += cw
+        }
+        x := right ? cx.w - tot - 1 : (cx.w - tot) / 2
+        for i, t in parts {
+            this.Cap(cx, x, y, ws[i], ch, t, fnt, hot, (txt = "") ? Th.c.dim : Th.c.txt)
+            x += ws[i]
+            if i < parts.Length {
+                this.TextIn(gr, this.F(cx, 11), "+", x, y, gap, ch, Th.c.dim2)
+                x += gap
+            }
+        }
+    }
+
+    static TogBitmap(w, h, text, on, hot, style := "", bg := Th.c.card) => this.Render(w, h, (cx) => Gfx.DrawTog(cx, text, on, hot, style), bg)
+
+    static DrawTog(cx, text, on, hot, style) {
+        s := cx.s
+        h := cx.h
+        gr := cx.gr
+        if style = "check" {
+            d := 20 * s
+            by := (h - d) / 2
+            if on {
+                this.FillRR(gr, 0, by, d, d, 5 * s, Th.c.acc)
+                this.Line(gr, 5 * s, by + 10 * s, 8.5 * s, by + 13.5 * s, Th.c.onacc, 2 * s)
+                this.Line(gr, 8.5 * s, by + 13.5 * s, 15 * s, by + 6.5 * s, Th.c.onacc, 2 * s)
+            } else
+                this.StrokeRR(gr, 0.75, by + 0.75, d - 1.5, d - 1.5, 5 * s, hot ? Th.c.dim : Th.c.line2, 1.5)
+            this.TextAt(gr, this.F(cx, 13), text, d + 10 * s, h, Th.c.txt2)
+            return
+        }
+        if style = "radio" {
+            this.FillRR(gr, 0, 0, cx.w, h, 10 * s, on ? Th.c.sel : (hot ? Th.c.hov : Th.c.card))
+            this.StrokeRR(gr, 0.5, 0.5, cx.w - 1, h - 1, 10 * s, on ? Th.c.acc : Th.c.line, 1)
+            d := 18 * s
+            bx := 16 * s
+            by := (h - d) / 2
+            if on {
+                this.StrokeEllipse(gr, bx + 0.75 * s, by + 0.75 * s, d - 1.5 * s, Th.c.accL, 1.5 * s)
+                this.FillEllipse(gr, bx + 5 * s, by + 5 * s, d - 10 * s, Th.c.accL)
+            } else
+                this.StrokeEllipse(gr, bx + 0.75 * s, by + 0.75 * s, d - 1.5 * s, Th.c.dim2, 1.5 * s)
+            this.TextAt(gr, this.F(cx, 14), text, 46 * s, h, on ? Th.c.hi : Th.c.txt2)
+            return
+        }
+        if style = "male" || style = "female" {
+            this.FillRR(gr, 0, 0, cx.w, h, 12 * s, on ? Th.c.selB : (hot ? Th.c.hov : Th.c.field))
+            this.StrokeRR(gr, 0.5, 0.5, cx.w - 1, h - 1, 12 * s, on ? Th.c.accD : Th.c.line2, 1)
+            isz := 22 * s
+            this.Icon(gr, style, 16 * s, (h - isz) / 2, isz, on ? Th.c.txt : Th.c.dim2, 0xFF000000, 1.9)
+            this.TextAt(gr, this.F(cx, 15, true), text, 48 * s, h, on ? Th.c.txt : Th.c.dim2)
+            return
+        }
+        this.FillRR(gr, 0, 0, cx.w, h, 10 * s, on ? (hot ? Th.c.selBH : Th.c.selB) : (hot ? Th.c.line : Th.c.field))
+        this.StrokeRR(gr, 0.5, 0.5, cx.w - 1, h - 1, 10 * s, on ? 0xA62F6DF0 : Th.c.line, 1)
+        d := 16 * s
+        bx := 11 * s
+        by := (h - d) / 2
+        if on {
+            this.FillEllipse(gr, bx, by, d, Th.c.acc)
+            this.Line(gr, bx + 4.6 * s, by + 8.4 * s, bx + 7 * s, by + 10.8 * s, 0xFFFFFFFF, 1.8 * s)
+            this.Line(gr, bx + 7 * s, by + 10.8 * s, bx + 11.6 * s, by + 5.6 * s, 0xFFFFFFFF, 1.8 * s)
+        } else
+            this.StrokeEllipse(gr, bx + 0.75 * s, by + 0.75 * s, d - 1.5 * s, Th.c.dim2, 1.5 * s)
+        ft := this.F(cx, 12)
+        lab := this.Fit(gr, ft, text, cx.w - 34 * s - 6 * s)
+        this.TextAt(gr, ft, lab, 34 * s, h, on ? Th.c.txt : Th.c.dim2)
+    }
+
+    static SegBitmap(w, h, labels, sel, bg := Th.c.card) => this.Render(w, h, (cx) => Gfx.DrawSeg(cx, labels, sel), bg)
+
+    static DrawSeg(cx, labels, sel) {
+        s := cx.s
+        gr := cx.gr
+        this.FillRR(gr, 0, 0, cx.w, cx.h, 9 * s, Th.c.field)
+        this.StrokeRR(gr, 0.5, 0.5, cx.w - 1, cx.h - 1, 9 * s, Th.c.line2, 1)
+        n := labels.Length
+        sw := (cx.w - 4 * s) / n
+        for i, t in labels {
+            sx := 2 * s + (i - 1) * sw
+            if i = sel
+                this.FillRR(gr, sx + 1 * s, 2 * s, sw - 2 * s, cx.h - 4 * s, 7 * s, Th.c.sel)
+            this.TextIn(gr, cx.fs, t, sx, 0, sw, cx.h, (i = sel) ? Th.c.hi : Th.c.dim)
+        }
+    }
+
+    static BtnBitmap(w, h, text, icon, kind, hot, bg) => this.Render(w, h, (cx) => Gfx.DrawBtn(cx, text, icon, kind, hot), bg)
+
+    static DrawBtn(cx, text, icon, kind, hot) {
+        s := cx.s
+        gr := cx.gr
+        w := cx.w
+        h := cx.h
+        if kind = "min" || kind = "close" || kind = "back" {
+            if hot
+                this.Rect(gr, 0, 0, w, h, (kind = "close") ? 0xFFE5484D : Th.c.hov)
+            col := (hot && kind = "close") ? 0xFFFFFFFF : Th.c.dim
+            mx := w / 2, my := h / 2
+            if kind = "back"
+                this.Icon(gr, "back", mx - 9 * s, my - 9 * s, 18 * s, col, Th.c.bar, 1.7)
+            else if kind = "min"
+                this.Line(gr, mx - 6 * s, my, mx + 6 * s, my, col, 1.4 * s)
+            else {
+                this.Line(gr, mx - 6 * s, my - 6 * s, mx + 6 * s, my + 6 * s, col, 1.4 * s)
+                this.Line(gr, mx + 6 * s, my - 6 * s, mx - 6 * s, my + 6 * s, col, 1.4 * s)
+            }
+            return
+        }
+        if kind = "sel" {
+            this.FillRR(gr, 0, 0, w, h, 8 * s, hot ? Th.c.line : Th.c.field)
+            this.StrokeRR(gr, 0.5, 0.5, w - 1, h - 1, 8 * s, Th.c.line2, 1)
+            fsel := this.F(cx, 13)
+            this.TextAt(gr, fsel, this.Fit(gr, fsel, text, w - 50 * s), 14 * s, h, (icon = "ph") ? Th.c.dim2 : Th.c.hi)
+            this.FillPoly(gr, [w - 27 * s, h / 2 - 3 * s, w - 15 * s, h / 2 - 3 * s, w - 21 * s, h / 2 + 4 * s], Th.c.hi)
+            return
+        }
+        if kind = "ghost" {
+            if hot
+                this.FillRR(gr, 0, 0, w, h, 8 * s, Th.c.hov2)
+            isz := 18 * s
+            this.Icon(gr, icon, (w - isz) / 2, (h - isz) / 2, isz, hot ? Th.c.hi : Th.c.dim, hot ? Th.c.hov2 : Th.c.card, 1.8)
+            return
+        }
+        r := Min(10 * s, h / 2.6)
+        tcol := Th.c.txt
+        bold := true
+        px := 13
+        stroke := 0
+        switch kind {
+        case "p":
+            face := hot ? Th.c.accH : Th.c.acc
+            tcol := Th.c.onacc
+        case "a":
+            face := hot ? Th.c.accDH : Th.c.accD
+            tcol := 0xFFFFFFFF
+        case "ab":
+            face := hot ? Th.c.accDH : Th.c.accD
+            tcol := 0xFFFFFFFF
+            px := 18
+        case "nb":
+            face := hot ? Th.c.hov2 : Th.c.line2
+            stroke := Th.c.hov2
+            px := 18
+        case "io":
+            face := hot ? Th.c.hov2 : Th.c.field
+            stroke := hot ? Th.c.line2 : Th.c.line
+            tcol := hot ? Th.c.hi : Th.c.txt
+        case "o":
+            face := hot ? Th.c.field : 0
+            stroke := Th.c.hov2
+            bold := false
+        case "d":
+            face := hot ? 0xFFE5484D : 0xFF5A2326
+            tcol := 0xFFFFFFFF
+        case "ok":
+            face := 0xFF3FB950
+            tcol := Th.c.onacc
+        default:
+            face := hot ? Th.c.hov2 : Th.c.line2
+            tcol := Th.c.hi
+        }
+        if face
+            this.FillRR(gr, 0, 0, w, h, r, face)
+        if stroke
+            this.StrokeRR(gr, 0.5, 0.5, w - 1, h - 1, r, stroke, 1)
+        isz := (icon = "") ? 0 : 13 * s
+        gap := (icon = "" || text = "") ? 0 : 8 * s
+        room := w - 16 * s
+        fnt := this.F(cx, px, bold)
+        tw := this.TextSize(gr, fnt, text)[1]
+        while isz + gap + tw > room && px > 10 {
+            px -= 1
+            fnt := this.F(cx, px, bold)
+            tw := this.TextSize(gr, fnt, text)[1]
+        }
+        if isz + gap + tw > room && text != "" {
+            text := this.Fit(gr, fnt, text, room - isz - gap)
+            tw := this.TextSize(gr, fnt, text)[1]
+        }
+        x := (w - (isz + gap + tw)) / 2
+        if icon = "star"
+            this.Star(gr, x + isz / 2, h / 2, 6.8 * s, Th.c.txt, false, 1.4 * s)
+        else if icon = "starf"
+            this.Star(gr, x + isz / 2, h / 2, 6.8 * s, 0xFFFACC15, true)
+        else if icon != ""
+            this.Icon(gr, icon, x, (h - isz) / 2, isz, tcol, face ? face : Th.c.card, 1.9)
+        this.TextAt(gr, fnt, text, x + isz + gap, h, tcol)
+    }
+
+    static PillBitmap(w, h, text, icon, kind, hot, bg) => this.Render(w, h, (cx) => Gfx.DrawPill(cx, text, icon, kind, hot), bg)
+
+    static DrawPill(cx, text, icon, kind, hot) {
+        s := cx.s
+        gr := cx.gr
+        h := cx.h
+        lip := 3 * s
+        fh := h - lip
+        if kind = "a" {
+            base := 0xFF22458F
+            face := hot ? Th.c.accH : Th.c.acc
+        } else if kind = "ok" {
+            base := 0xFF1F6B34
+            face := 0xFF3FB950
+        } else {
+            base := 0xFF1B1B1B
+            face := hot ? Th.c.hov2 : Th.c.line2
+        }
+        this.FillRR(gr, 0, 0, cx.w, h, 9 * s, base)
+        this.FillRR(gr, 0, 0, cx.w, fh, 9 * s, face)
+        this.StrokeRR(gr, 0.5, 0.5, cx.w - 1, fh - 1, 9 * s, 0x22FFFFFF, 1)
+
+        fb := this.Font(14 * s, 1)
+        tw := this.TextSize(gr, fb, text)[1]
+        isz := (icon = "") ? 0 : 18 * s
+        gap := (icon = "") ? 0 : 9 * s
+        x := (cx.w - (isz + gap + tw)) / 2
+        if icon != ""
+            this.Icon(gr, icon, x, (fh - isz) / 2, isz, 0xFFFFFFFF, 0xFF000000, 2)
+        this.TextAt(gr, fb, text, x + isz + gap, fh, 0xFFFFFFFF)
+        DllCall("gdiplus\GdipDeleteFont", "Ptr", fb)
+    }
+
+    static InputBitmap(w, h, focus, bg := Th.c.bg) => this.Render(w, h, (cx) => Gfx.DrawInput(cx, focus), bg)
+
+    static DrawInput(cx, focus) {
+        s := cx.s
+        this.FillRR(cx.gr, 0, 0, cx.w, cx.h, 8 * s, Th.c.field)
+        if focus
+            this.StrokeRR(cx.gr, 0.75, 0.75, cx.w - 1.5, cx.h - 1.5, 8 * s, Th.c.acc, 1.5)
+        else
+            this.StrokeRR(cx.gr, 0.5, 0.5, cx.w - 1, cx.h - 1, 8 * s, Th.c.line2, 1)
+    }
+
+    static CardBase(cx, r := 14) {
+        s := cx.s
+        this.FillRR(cx.gr, 0, 0, cx.w, cx.h, r * s, Th.c.card)
+        this.StrokeRR(cx.gr, 0.5, 0.5, cx.w - 1, cx.h - 1, r * s, Th.c.line, 1)
+    }
+
+    static CardBitmap(w, h, title, right) => this.Render(w, h, (cx) => Gfx.DrawCard(cx, title, right))
+
+    static DrawCard(cx, title, right) {
+        s := cx.s
+        this.CardBase(cx)
+        if title != ""
+            this.TextAtY(cx.gr, this.F(cx, 12, true), title, 18 * s, 6 * s, 22 * s, Th.c.accL)
+        if right != ""
+            this.TextRY(cx.gr, cx.fs, right, cx.w - 18 * s, 6 * s, 22 * s, Th.c.dim)
+    }
+
+    static HeadBitmap(w, h) => this.Render(w, h, (cx) => Gfx.DrawHead(cx), Th.c.bar)
+
+    static DrawHead(cx) {
+        s := cx.s
+        gr := cx.gr
+        pts := this.Scl([25, 13, 16, 25, 23, 25, 22, 33, 31, 21, 24, 21], 0, 0, s)
+        this.FillPoly(gr, pts, Th.c.logo)
+        pn := this.IPen(Th.c.hi, 1.6 * s)
+        this.Poly(gr, pn, pts, true)
+        DllCall("gdiplus\GdipDeletePen", "Ptr", pn)
+        this.TextAt(gr, this.F(cx, 15, true), "MJBinder", 44 * s, cx.h, Th.c.hi)
+        this.Rect(gr, 0, cx.h - 1 * s, cx.w, 1 * s, Th.c.line0)
+    }
+
+    static SideBitmap(w, h, icon, label, active, hot) => this.Render(w, h, (cx) => Gfx.DrawSide(cx, icon, label, active, hot), Th.c.side)
+
+    static DrawSide(cx, icon, label, active, hot) {
+        s := cx.s
+        h := cx.h
+        gr := cx.gr
+        bg := Th.c.side
+        if active {
+            bg := Th.c.sel
+            this.FillRR(gr, 0, 0, cx.w, h, 9 * s, bg)
+        } else if hot {
+            bg := Th.c.hov
+            this.FillRR(gr, 0, 0, cx.w, h, 9 * s, bg)
+        }
+        isz := 21 * s
+        col := active ? Th.c.hi : hot ? Th.c.txt2 : Th.c.dim
+        this.Icon(gr, icon, 12 * s, (h - isz) / 2, isz, col, bg, 1.7)
+        this.TextAt(gr, this.F(cx, 15), label, 44 * s, h, col)
+    }
+
+    static PopHeadBitmap(w, h, title, icon, sub) => this.Render(w, h, (cx) => Gfx.DrawPopHead(cx, title, icon, sub), Th.c.bar)
+
+    static DrawPopHead(cx, title, icon, sub) {
+        s := cx.s
+        gr := cx.gr
+        x := (sub ? 46 : 16) * s
+        isz := 22 * s
+        this.Icon(gr, icon, x, (cx.h - isz) / 2, isz, Th.c.accL, Th.c.bar, 1.7)
+        this.TextAt(gr, this.F(cx, 15, true), title, x + isz + 10 * s, cx.h, Th.c.hi)
+        this.Rect(gr, 0, cx.h - 1 * s, cx.w, 1 * s, Th.c.line0)
+    }
+
+    static PopRowBitmap(w, h, icon, label, hint, go, on, sel) => this.Render(w, h, (cx) => Gfx.DrawPopRow(cx, icon, label, hint, go, on, sel), Th.c.side)
+
+    static DrawPopRow(cx, icon, label, hint, go, on, sel) {
+        s := cx.s
+        gr := cx.gr
+        h := cx.h
+        bg := Th.c.side
+        if sel {
+            bg := Th.c.sel
+            this.FillRR(gr, 0, 0, cx.w, h, 9 * s, bg)
+        }
+        isz := 21 * s
+        col := sel ? Th.c.hi : Th.c.dim
+        this.Icon(gr, icon, 12 * s, (h - isz) / 2, isz, col, bg, 1.7)
+        fnt := this.F(cx, 15)
+        this.TextAt(gr, fnt, label, 44 * s, h, col)
+        if on {
+            lw := this.TextSize(gr, fnt, label)[1]
+            this.FillEllipse(gr, 44 * s + lw + 10 * s, (h - 8 * s) / 2, 8 * s, 0xFF3FB950)
+        }
+        rx := cx.w - 12 * s
+        if go
+            this.Icon(gr, "chev", rx - 16 * s, (h - 16 * s) / 2, 16 * s, Th.c.dim, bg, 1.8)
+        else if hint != "" {
+            fb := this.F(cx, 12, true)
+            kw := Max(34 * s, this.TextSize(gr, fb, hint)[1] + 18 * s)
+            kh := 22 * s
+            this.Cap(cx, rx - kw, (h - kh) / 2 - 1 * s, kw, kh, hint, fb)
+        }
+    }
+
+    static PopFootBitmap(w, h, text) => this.Render(w, h, (cx) => Gfx.DrawPopFoot(cx, text), Th.c.bar)
+
+    static DrawPopFoot(cx, text) {
+        s := cx.s
+        this.Rect(cx.gr, 0, 0, cx.w, 1 * s, Th.c.line0)
+        this.TextAt(cx.gr, this.F(cx, 12), text, 16 * s, cx.h, Th.c.dim)
+    }
+
+    static SideCardBitmap(w, h, day, goal, key) => this.Render(w, h, (cx) => Gfx.DrawSideCard(cx, day, goal, key), Th.c.side)
+
+    static DrawSideCard(cx, day, goal, key) {
+        s := cx.s
+        gr := cx.gr
+        this.FillRR(gr, 0, 0, cx.w, cx.h, 12 * s, Th.c.card)
+        this.StrokeRR(gr, 0.5, 0.5, cx.w - 1, cx.h - 1, 12 * s, Th.c.line, 1)
+        this.TextAtY(gr, this.F(cx, 12, true), "СЕГОДНЯ", 16 * s, 8 * s, 22 * s, Th.c.accL)
+        big := this.F(cx, 25, true)
+        ds := String(day)
+        bw := this.TextSize(gr, big, ds)[1]
+        this.TextAtY(gr, big, ds, 16 * s, 28 * s, 34 * s, Th.c.hi)
+        this.TextAtY(gr, this.F(cx, 12), "из " goal, 16 * s + bw + 8 * s, 33 * s, 34 * s, Th.c.dim)
+        tw := cx.w - 32 * s
+        by := 68 * s
+        this.FillRR(gr, 16 * s, by, tw, 8 * s, 4 * s, Th.c.line2)
+        pct := (goal > 0) ? Max(0, Min(day / goal, 1)) : 0
+        if pct > 0
+            this.FillRR(gr, 16 * s, by, Max(tw * pct, 8 * s), 8 * s, 4 * s, (pct >= 1) ? 0xFF3FB950 : Th.c.acc)
+        this.TextAtY(gr, this.F(cx, 12), "Меню", 16 * s, 83 * s, 24 * s, Th.c.dim)
+        fb := this.F(cx, 12, true)
+        kt := (key = "") ? "—" : key
+        kw := Max(46 * s, this.TextSize(gr, fb, kt)[1] + 24 * s)
+        this.Cap(cx, 57 * s, 84 * s, kw, 22 * s, kt, fb)
+    }
+
+    static MainRepBitmap(w, h, day, goal, week, days, today, sel, st) => this.Render(w, h, (cx) => Gfx.DrawMainRep(cx, day, goal, week, days, today, sel, st))
+
+    static DrawMainRep(cx, day, goal, week, days, today, sel, st) {
+        s := cx.s
+        gr := cx.gr
+        this.CardBase(cx)
+        d := 140 * s
+        rx := 24 * s, ry := (cx.h - d) / 2
+        wid := 10 * s
+        this.StrokeEllipse(gr, rx + wid / 2, ry + wid / 2, d - wid, Th.c.line2, wid)
+        pct := (goal > 0) ? Max(0, Min(day / goal, 1)) : 0
+        if pct > 0
+            this.Arc(gr, rx + wid / 2, ry + wid / 2, d - wid, -90, (pct >= 1) ? 359.9 : 360 * pct, (pct >= 1) ? 0xFF3FB950 : Th.c.acc, wid)
+        big := this.F(cx, 42, true)
+        this.TextIn(gr, big, String(day), rx, ry + 30 * s, d, 50 * s, Th.c.txt)
+        this.TextIn(gr, this.F(cx, 13), "из " goal, rx, ry + 82 * s, d, 22 * s, Th.c.dim)
+        tx := 205 * s
+        this.TextAtY(gr, this.F(cx, 12, true), "РЕПОРТЫ СЕГОДНЯ", tx, 30 * s, 20 * s, Th.c.accL)
+        left := Max(0, goal - day)
+        fb := this.F(cx, 20, true)
+        if left > 0 {
+            this.TextAtY(gr, fb, "Осталось " left, tx, 50 * s, 28 * s, Th.c.txt)
+            this.TextAtY(gr, fb, "до нормы", tx, 74 * s, 28 * s, Th.c.txt)
+        } else {
+            this.TextAtY(gr, fb, "Норма", tx, 50 * s, 28 * s, 0xFF3FB950)
+            this.TextAtY(gr, fb, "выполнена", tx, 74 * s, 28 * s, 0xFF3FB950)
+        }
+        this.Rect(gr, 356 * s, 24 * s, 1 * s, cx.h - 48 * s, Th.c.line)
+        sx := 378 * s
+        this.TextAtY(gr, this.F(cx, 13), "За неделю", sx, 28 * s, 24 * s, Th.c.dim)
+        this.TextRY(gr, this.F(cx, 24, true), String(week), cx.w - 24 * s, 24 * s, 32 * s, Th.c.txt)
+        maxV := 10
+        for v in days
+            maxV := Max(maxV, v)
+        base := cx.h - 50 * s
+        names := ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+        bw := 21 * s
+        pitch := (cx.w - 24 * s - sx - bw) / 6
+        st.rects := []
+        loop 7 {
+            bh := (6 + 48 * days[A_Index] / maxV) * s
+            bx := sx + (A_Index - 1) * pitch
+            isT := (A_Index = today)
+            isS := (A_Index = sel)
+            col := isT ? Th.c.acc : isS ? Th.c.dim2 : 0xFF3A3A42
+            this.FillRR(gr, bx, base - bh, bw, bh, 6 * s, col)
+            if isS
+                this.StrokeRR(gr, bx + 0.5, base - bh + 0.5, bw - 1, bh - 1, 6 * s, Th.c.accL, 1.2 * s)
+            this.TextIn(gr, this.F(cx, 11, isT || isS), names[A_Index], bx - 6 * s, base + 8 * s, bw + 12 * s, 18 * s, isT ? Th.c.accL : isS ? Th.c.txt : Th.c.dim2)
+            st.rects.Push([bx, bw])
+        }
+        if sel >= 1 && sel <= 7 {
+            fb := this.F(cx, 12, true)
+            lab := names[sel] ": " days[sel]
+            pw := this.TextSize(gr, fb, lab)[1] + 18 * s
+            ph := 24 * s
+            r := st.rects[sel]
+            bh := (6 + 48 * days[sel] / maxV) * s
+            px := Min(Max(r[1] + r[2] / 2 - pw / 2, sx - 8 * s), cx.w - 12 * s - pw)
+            py := base - bh - ph - 8 * s
+            this.FillRR(gr, px, py, pw, ph, 8 * s, Th.c.sel)
+            this.StrokeRR(gr, px + 0.5, py + 0.5, pw - 1, ph - 1, 8 * s, Th.c.acc, 1)
+            this.TextIn(gr, fb, lab, px, py, pw, ph, Th.c.hi)
+        }
+    }
+
+    static MainKeysBitmap(w, h, menuHint) => this.Render(w, h, (cx) => Gfx.DrawMainKeys(cx, menuHint))
+
+    static DrawMainKeys(cx, menuHint) {
+        s := cx.s
+        gr := cx.gr
+        this.CardBase(cx)
+        this.TextAtY(gr, this.F(cx, 12, true), "ГОРЯЧИЕ КЛАВИШИ", 18 * s, 6 * s, 22 * s, Th.c.accL)
+        lab := ["Быстрое меню", "Команды при входе", "Убрать −1 репорт", "Добавить +1 репорт"]
+        fl := this.F(cx, 15)
+        loop 4 {
+            cy := (58 + (A_Index - 1) * 43) * s
+            this.TextAtY(gr, fl, lab[A_Index], 18 * s, cy - 14 * s, 28 * s, Th.c.txt)
+            if A_Index = 1
+                this.TextAtY(gr, this.F(cx, 12), menuHint, 18 * s + this.TextSize(gr, fl, lab[1])[1] + 12 * s, cy - 14 * s, 28 * s, Th.c.dim)
+            if A_Index < 4
+                this.Rect(gr, 18 * s, cy + 21 * s, cx.w - 36 * s, 1 * s, Th.c.line)
+        }
+    }
+
+    static SearchBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawSearch(cx, st))
+
+    static DrawSearch(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        this.FillRR(gr, 0, 0, cx.w, cx.h, 12 * s, Th.c.field)
+        if st.focus
+            this.StrokeRR(gr, 1, 1, cx.w - 2, cx.h - 2, 12 * s, Th.c.acc, 2)
+        else
+            this.StrokeRR(gr, 0.5, 0.5, cx.w - 1, cx.h - 1, 12 * s, Th.c.line2, 1)
+        isz := 17 * s
+        this.Icon(gr, "search", 14 * s, (cx.h - isz) / 2, isz, Th.c.accL, Th.c.field, 2)
+        st.reserve := 70 * s
+        if st.text = "" {
+            this.TextRY(gr, cx.fs, String(st.count), cx.w - 18 * s, 0, cx.h, Th.c.dim2)
+            return
+        }
+        xs := 24 * s
+        this.Icon(gr, "close", cx.w - xs - 8 * s, (cx.h - xs) / 2, xs, Th.c.dim, Th.c.field, 1.8)
+        st.reserve := 44 * s
+        if st.alt != "" {
+            lab := "раскладка: " st.alt
+            fnt := this.F(cx, 12)
+            pw := this.TextSize(gr, fnt, lab)[1] + 28 * s
+            px := cx.w - 44 * s - pw
+            this.FillRR(gr, px, (cx.h - 28 * s) / 2, pw, 28 * s, 9 * s, Th.c.sel)
+            this.TextIn(gr, fnt, lab, px, (cx.h - 28 * s) / 2, pw, 28 * s, Th.c.accL)
+            st.reserve := cx.w - px + 8 * s
+        }
+    }
+
+    static SearchHintBitmap(w, h) => this.Render(w, h, (cx) => Gfx.DrawSearchHint(cx))
+
+    static DrawSearchHint(cx) {
+        s := cx.s
+        fb := this.F(cx, 11, true)
+        cw1 := this.TextSize(cx.gr, fb, "Ctrl")[1] + 14 * s
+        cw2 := 22 * s
+        x2 := cx.w - cw2 - 1
+        x1 := x2 - 4 * s - cw1
+        y := (cx.h - 19 * s) / 2
+        this.Cap(cx, x2, y, cw2, 16 * s, "F", fb)
+        this.Cap(cx, x1, y, cw1, 16 * s, "Ctrl", fb)
+        this.TextRY(cx.gr, this.F(cx, 12), "Поиск", x1 - 8 * s, y, 16 * s, Th.c.dim)
+    }
+
+    static ChipsBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawChips(cx, st))
+
+    static DrawChips(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        st.rects := []
+        x := 0
+        fnt := this.F(cx, 13)
+        for i, c in st.chips {
+            n := String(c[2])
+            lw := this.TextSize(gr, fnt, c[1])[1]
+            nw := this.TextSize(gr, fnt, n)[1]
+            cw := lw + nw + 36 * s
+            on := (i = st.sel)
+            this.FillRR(gr, x, 0, cw, cx.h, cx.h / 2, on ? Th.c.sel : (i = st.hot ? Th.c.field : Th.c.card))
+            this.StrokeRR(gr, x + 0.5, 0.5, cw - 1, cx.h - 1, cx.h / 2, on ? Th.c.acc : Th.c.line, 1)
+            this.TextAt(gr, fnt, c[1], x + 14 * s, cx.h, on ? Th.c.hi : Th.c.txt2)
+            this.TextAt(gr, fnt, n, x + 14 * s + lw + 8 * s, cx.h, on ? Th.c.accL : Th.c.dim2)
+            st.rects.Push([x, cw])
+            x += cw + 6 * s
+        }
+    }
+
+    static GridHeight(s, nRest) {
+        rows := (nRest + 2) // 3
+        thh := (rows > 2) ? 44 * s : 52 * s
+        return 210 * s + rows * (thh + 8 * s)
+    }
+
+    static GridRects(w, s, nRest, off := 0) {
+        out := []
+        gap := 12 * s
+        cw := (w - 2 * gap) / 3
+        loop 3
+            out.Push([(A_Index - 1) * (cw + gap), -off, cw, 158 * s])
+        rows := (nRest + 2) // 3
+        thh := (rows > 2) ? 44 * s : 52 * s
+        pitch := thh + 8 * s
+        tw := (w - 16 * s) / 3
+        loop nRest {
+            i := A_Index - 1
+            out.Push([Mod(i, 3) * (tw + 8 * s), 202 * s + (i // 3) * pitch - off, tw, thh])
+        }
+        return out
+    }
+
+    static GridBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawGrid(cx, st))
+
+    static DrawGrid(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        total := this.GridHeight(s, st.rest.Length)
+        st.off := Min(Max(st.off, 0), Max(0, total - cx.h))
+        rc := this.GridRects(cx.w, s, st.rest.Length, st.off)
+        fl := this.F(cx, 11, true)
+        this.TextAtY(gr, fl, "ВСЕ РАЗДЕЛЫ", 2 * s, 168 * s - st.off, 26 * s, Th.c.dim2)
+        for i, sc in st.top {
+            r := rc[i]
+            col := HsCatColor(sc[1])
+            hot := (i = st.hot)
+            this.FillRR(gr, r[1], r[2], r[3], r[4], 14 * s, hot ? Th.c.field : Th.c.card)
+            this.ClipRect(gr, r[1], r[2], r[3], 3 * s)
+            this.FillRR(gr, r[1], r[2], r[3], r[4], 14 * s, col)
+            this.ClipOff(gr)
+            this.StrokeRR(gr, r[1] + 0.5, r[2] + 0.5, r[3] - 1, r[4] - 1, 14 * s, hot ? ((col & 0xFFFFFF) | 0x99000000) : Th.c.line, 1)
+            this.FillRR(gr, r[1] + 16 * s, r[2] + 17 * s, 34 * s, 34 * s, 10 * s, (col & 0xFFFFFF) | 0x33000000)
+            this.Icon(gr, HsCatIcon(sc[1]), r[1] + 24 * s, r[2] + 25 * s, 18 * s, col, Th.c.card, 1.8)
+            pct := (st.total > 0) ? Round(sc[2] * 100 / st.total) : 0
+            this.TextRY(gr, cx.fs, pct "%", r[1] + r[3] - 16 * s, r[2] + 17 * s, 34 * s, Th.c.dim)
+            this.TextAtY(gr, this.F(cx, 32, true), String(sc[2]), r[1] + 16 * s, r[2] + 58 * s, 44 * s, Th.c.txt)
+            this.TextAtY(gr, this.F(cx, 15), this.Fit(gr, this.F(cx, 15), sc[1], r[3] - 32 * s), r[1] + 16 * s, r[2] + 96 * s, 28 * s, Th.c.txt2)
+            bw := r[3] - 32 * s
+            this.FillRR(gr, r[1] + 16 * s, r[2] + 135 * s, bw, 5 * s, 2.5 * s, Th.c.line2)
+            share := (st.total > 0) ? Min(1, sc[2] / st.total * 2.4) : 0
+            if share > 0
+                this.FillRR(gr, r[1] + 16 * s, r[2] + 135 * s, Max(bw * share, 5 * s), 5 * s, 2.5 * s, col)
+        }
+        for j, sc in st.rest {
+            i := j + 3
+            r := rc[i]
+            col := HsCatColor(sc[1])
+            hot := (i = st.hot)
+            this.FillRR(gr, r[1], r[2], r[3], r[4], 12 * s, hot ? Th.c.field : Th.c.card)
+            this.StrokeRR(gr, r[1] + 0.5, r[2] + 0.5, r[3] - 1, r[4] - 1, 12 * s, hot ? ((col & 0xFFFFFF) | 0x99000000) : Th.c.line, 1)
+            isz := Min(28 * s, r[4] - 16 * s)
+            iy := r[2] + (r[4] - isz) / 2
+            this.FillRR(gr, r[1] + 12 * s, iy, isz, isz, 8 * s, (col & 0xFFFFFF) | 0x33000000)
+            this.Icon(gr, HsCatIcon(sc[1]), r[1] + 12 * s + (isz - 16 * s) / 2, iy + (isz - 16 * s) / 2, 16 * s, col, Th.c.card, 1.8)
+            cnt := String(sc[2])
+            cw := this.TextSize(gr, cx.fs, cnt)[1]
+            this.TextRY(gr, cx.fs, cnt, r[1] + r[3] - 14 * s, r[2], r[4], Th.c.dim)
+            nx := r[1] + 12 * s + isz + 12 * s
+            this.TextAtY(gr, this.F(cx, 14), this.Fit(gr, this.F(cx, 14), sc[1], r[1] + r[3] - 14 * s - cw - 8 * s - nx), nx, r[2], r[4], Th.c.txt)
+        }
+        if total > cx.h {
+            vh := cx.h - 16 * s
+            thumb := Max(28 * s, vh * cx.h / total)
+            y := 8 * s + (vh - thumb) * st.off / (total - cx.h)
+            this.FillRR(gr, cx.w - 6 * s, 8 * s, 3 * s, vh, 1.5 * s, Th.c.field)
+            this.FillRR(gr, cx.w - 6 * s, y, 3 * s, thumb, 1.5 * s, Th.c.line2)
+        }
+    }
+
+    static ListBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawList(cx, st))
+
+    static DrawList(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        this.CardBase(cx)
+        ents := st.ents
+        if ents.Length = 0 {
+            this.TextIn(gr, cx.fm, st.msg, 0, 0, cx.w, cx.h, Th.c.dim2)
+            return
+        }
+        this.ClipRect(gr, 1, 6 * s, cx.w - 2, cx.h - 12 * s)
+        for i, e in ents {
+            y := e.y * s - st.off
+            if y + e.h * s < 0
+                continue
+            if y > cx.h
+                break
+            if e.hdr {
+                this.TextAtY(gr, this.F(cx, 11, true), StrUpper(e.cat), 20 * s, y, e.h * s, Th.c.dim)
+                this.TextRY(gr, this.F(cx, 12), String(e.n), cx.w - 22 * s, y, e.h * s, Th.c.dim)
+            } else
+                this.ListRow(cx, e.it, y, i = st.hot, e.it.idx = st.sel, st.terms, st.HasProp("edit") && st.edit)
+        }
+        this.ClipOff(gr)
+        total := st.total * s
+        if total > cx.h {
+            vh := cx.h - 16 * s
+            this.FillRR(gr, cx.w - 7 * s, 8 * s, 3 * s, vh, 1.5 * s, Th.c.field)
+            thh := Max(28 * s, vh * cx.h / total)
+            ty := 8 * s + (vh - thh) * st.off / (total - cx.h)
+            this.FillRR(gr, cx.w - 7 * s, ty, 3 * s, thh, 1.5 * s, st.sb ? Th.c.acc : Th.c.line2)
+        }
+    }
+
+    static ListRow(cx, it, y, hot, sel, terms, edit := false) {
+        s := cx.s
+        gr := cx.gr
+        x := 8 * s
+        w := cx.w - 16 * s
+        h := 53 * s
+        if sel {
+            this.FillRR(gr, x, y, w, h, 10 * s, Th.c.sel)
+            this.FillRR(gr, x, y + 8 * s, 3 * s, h - 16 * s, 1.5 * s, Th.c.acc)
+        } else if hot
+            this.FillRR(gr, x, y, w, h, 10 * s, Th.c.field)
+        col := HsCatColor(it.cat)
+        isz := 28 * s
+        iy := y + (h - isz) / 2
+        this.FillRR(gr, x + 12 * s, iy, isz, isz, 8 * s, (col & 0xFFFFFF) | 0x33000000)
+        this.Icon(gr, HsCatIcon(it.cat), x + 12 * s + 6 * s, iy + 6 * s, 16 * s, col, Th.c.card, 1.7)
+        tx := x + 50 * s
+        fb := this.F(cx, 12, true)
+        right := w - 40 * s
+        trig := this.Fit(gr, fb, it.trig, right - 20 * s - (edit ? 80 * s : 0))
+        kw := Max(30 * s, this.TextSize(gr, fb, trig)[1] + 16 * s)
+        dim := edit && it.off
+        this.Cap(cx, tx, y + 8 * s, kw, 17 * s, trig, fb, false, dim ? Th.c.dim2 : Th.c.txt, terms)
+        pv := this.Fit(gr, cx.fs, RegExReplace(Fill(it.fn ? it.txt : GenderReply(it)), "\s+", " "), right - 14 * s)
+        this.TextHl(gr, this.F(cx, 12), pv, tx, y + 29 * s, terms, dim ? 0xFF6A6A6A : sel ? Th.c.txt2 : Th.c.dim)
+        sx := x + w - 20 * s
+        if edit {
+            ix := x + w - 30 * s
+            if hot || sel
+                this.Icon(gr, "pencil", ix, y + 8 * s, 16 * s, sel ? Th.c.accL : Th.c.dim2, Th.c.card, 1.6)
+            if it.tag != ""
+                this.TextRY(gr, this.F(cx, 10, true), it.tag, ix - 6 * s, y + 8 * s, 17 * s, it.tagcol)
+            return
+        }
+        if Cfg.IsFav(it)
+            this.Star(gr, sx, y + h / 2, 7.5 * s, 0xFFFACC15, true)
+        else if hot || sel
+            this.Star(gr, sx, y + h / 2, 7.5 * s, 0xFF5A5A5A, false, 1.3 * s)
+    }
+
+    static DetBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawDet(cx, st))
+
+    static DrawDet(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        this.CardBase(cx)
+        it := st.it
+        if !IsObject(it) {
+            this.TextIn(gr, cx.fs, "Выберите запись из списка", 0, 0, cx.w, cx.h - 60 * s, 0xFF6A6A6A)
+            return
+        }
+        pad := 18 * s
+        fbig := this.F(cx, 18, true)
+        trig := this.Fit(gr, fbig, it.trig, cx.w - 2 * pad - 110 * s)
+        kw := Max(40 * s, this.TextSize(gr, fbig, trig)[1] + 32 * s)
+        this.Cap(cx, pad, 20 * s, kw, 34 * s, trig, fbig)
+        if st.showCat {
+            col := HsCatColor(it.cat)
+            fb := this.F(cx, 12, true)
+            avail := cx.w - pad - (pad + kw + 10 * s)
+            lab := this.Fit(gr, fb, it.cat, avail - 22 * s)
+            bw := this.TextSize(gr, fb, lab)[1] + 24 * s
+            bx := cx.w - pad - bw
+            this.FillRR(gr, bx, 27 * s, bw, 22 * s, 11 * s, (col & 0xFFFFFF) | 0x26000000)
+            this.TextIn(gr, fb, lab, bx, 27 * s, bw, 22 * s, col)
+        }
+        this.TextAtY(gr, this.F(cx, 11, true), "ПОЛНЫЙ ТЕКСТ", pad, 68 * s, 22 * s, Th.c.dim2)
+        by := 92 * s, bh := cx.h - by - 52 * s
+        this.FillRR(gr, pad, by, cx.w - 2 * pad, bh, 10 * s, Th.c.field)
+        this.StrokeRR(gr, pad + 0.5, by + 0.5, cx.w - 2 * pad - 1, bh - 1, 10 * s, Th.c.line2, 1)
+        ft := this.F(cx, 14)
+        iw := cx.w - 2 * pad - 24 * s
+        lines := this.Wrap(gr, ft, st.text, iw)
+        if lines.Length = 0
+            lines.Push(" ")
+        step := 20 * s
+        maxL := Max(1, Floor((bh - 20 * s) / step))
+        cut := lines.Length > maxL
+        n := cut ? maxL : lines.Length
+        y := by + 10 * s
+        loop n {
+            ln := lines[A_Index]
+            if cut && A_Index = n
+                ln := this.Fit(gr, ft, ln "…", iw)
+            this.TextHl(gr, ft, ln, pad + 12 * s, y, st.terms, Th.c.txt)
+            y += step
+        }
+        len := StrLen(st.text)
+        fs := this.F(cx, 12)
+        fw := this.F(cx, 13)
+        iy := by + bh + 14 * s
+        x := pad
+        lab := "Длина "
+        this.TextAtY(gr, fs, lab, x, iy, 20 * s, Th.c.dim)
+        x += this.TextSize(gr, fs, lab)[1]
+        val := len " " Plural(len, "символ", "символа", "символов")
+        this.TextAtY(gr, fw, val, x, iy, 20 * s, Th.c.txt)
+        x += this.TextSize(gr, fw, val)[1] + 22 * s
+        if st.alt != "" && x < cx.w - pad - 40 * s {
+            lab := "Раскладка "
+            this.TextAtY(gr, fs, lab, x, iy, 20 * s, Th.c.dim)
+            x += this.TextSize(gr, fs, lab)[1]
+            this.TextAtY(gr, fw, this.Fit(gr, fw, st.alt, cx.w - pad - x), x, iy, 20 * s, Th.c.txt)
+        }
+    }
+
+    static HintsBitmap(w, h, lab := "копировать") => this.Render(w, h, (cx) => Gfx.DrawHints(cx, lab), Th.c.bar)
+
+    static DrawHints(cx, lab := "копировать") {
+        s := cx.s
+        gr := cx.gr
+        fb := this.F(cx, 11, true)
+        ft := this.F(cx, 13)
+        x := 24 * s
+        y := (cx.h - 19 * s) / 2
+        items := [[["up", "down"], "выбор"], [["enter"], lab], [["Tab"], "фильтр"], [["Esc"], "назад"]]
+        for it in items {
+            for k in it[1] {
+                cw := (k = "up" || k = "down") ? 20 * s : (k = "enter") ? 26 * s : this.TextSize(gr, fb, k)[1] + 14 * s
+                this.Cap(cx, x, y, cw, 16 * s, "", fb)
+                if k = "up" || k = "down" || k = "enter"
+                    this.Arrow(gr, x + cw / 2, y + 8 * s, k, 8 * s, Th.c.txt, 1.3 * s)
+                else
+                    this.TextIn(gr, fb, k, x, y, cw, 16 * s, Th.c.txt)
+                x += cw + 4 * s
+            }
+            x += 4 * s
+            this.TextAtY(gr, ft, it[2], x, y - 2 * s, 20 * s, Th.c.dim)
+            x += this.TextSize(gr, ft, it[2])[1] + 26 * s
+        }
+    }
+
+    static TrgHeadBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawTrgHead(cx, st))
+
+    static DrawTrgHead(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        if st.part = "sub" {
+            this.TextAtY(gr, this.F(cx, 13), st.sub, 2 * s, 0, cx.h, Th.c.dim)
+            return
+        }
+        ft := this.F(cx, 21, true)
+        if st.back {
+            this.TextAtY(gr, this.F(cx, 12), this.Fit(gr, this.F(cx, 12), st.crumb, cx.w - 4 * s), 2 * s, 4 * s, 16 * s, Th.c.dim2)
+            this.Icon(gr, "back", 0, 22 * s, 24 * s, Th.c.hi, Th.c.bg, 2)
+            this.TextAtY(gr, ft, this.Fit(gr, ft, st.title, cx.w - 34 * s), 30 * s, 18 * s, 32 * s, Th.c.hi)
+        } else
+            this.TextAtY(gr, ft, this.Fit(gr, ft, st.title, cx.w - 4 * s), 2 * s, 12 * s, 32 * s, Th.c.hi)
+    }
+
+    static TrgBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawTrg(cx, st), Th.c.bg)
+
+    static DrawTrg(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        st.rects := []
+        st.stars := []
+        st.chipRects := []
+        gap := 14 * s
+        cw := (cx.w - 2 * gap) / 3
+        if st.mode = "tiles"
+            this.DrawTrgTiles(cx, st, cw, gap)
+        else
+            this.DrawTrgCards(cx, st, cw, gap)
+    }
+
+    static DrawTrgTiles(cx, st, cw, gap) {
+        s := cx.s
+        gr := cx.gr
+        thh := 82 * s
+        rows := (st.tiles.Length + 2) // 3
+        total := 30 * s + rows * (thh + gap)
+        st.total := total
+        off := Min(Max(st.off, 0), Max(0, total - cx.h))
+        st.off := off
+        this.TextAtY(gr, this.F(cx, 11, true), "ВСЕ РАЗДЕЛЫ", 2 * s, -off, 26 * s, Th.c.dim2)
+        for i, t in st.tiles {
+            col := HsCatColor(t[1])
+            x := Mod(i - 1, 3) * (cw + gap)
+            y := 30 * s + ((i - 1) // 3) * (thh + gap) - off
+            st.rects.Push([x, y, cw, thh])
+            if y + thh < 0 || y > cx.h
+                continue
+            hot := (i = st.hot)
+            this.FillRR(gr, x, y, cw, thh, 14 * s, hot ? Th.c.field : Th.c.card)
+            if i = st.sel
+                this.StrokeRR(gr, x + 0.75, y + 0.75, cw - 1.5, thh - 1.5, 14 * s, Th.c.acc, 1.5)
+            else
+                this.StrokeRR(gr, x + 0.5, y + 0.5, cw - 1, thh - 1, 14 * s, hot ? ((col & 0xFFFFFF) | 0x99000000) : Th.c.line, 1)
+            bx := x + 16 * s
+            by := y + (thh - 42 * s) / 2
+            this.FillRR(gr, bx, by, 42 * s, 42 * s, 12 * s, (col & 0xFFFFFF) | 0x33000000)
+            this.Icon(gr, HsCatIcon(t[1]), bx + 10 * s, by + 10 * s, 22 * s, col, Th.c.card, 1.8)
+            nx := bx + 42 * s + 14 * s
+            fn := this.F(cx, 16, true)
+            this.TextAtY(gr, fn, this.Fit(gr, fn, TrgPage.Short(t[1]), x + cw - 12 * s - nx), nx, y + 14 * s, 26 * s, Th.c.hi)
+            this.TextAtY(gr, this.F(cx, 12), t[2] " " Plural(t[2], "триггер", "триггера", "триггеров"), nx, y + 42 * s, 22 * s, Th.c.dim)
+        }
+        this.TrgScroll(cx, st, total)
+    }
+
+    static DrawTrgCards(cx, st, cw, gap) {
+        s := cx.s
+        gr := cx.gr
+        ch := 128 * s
+        top := 44 * s
+        n := st.cards.Length
+        items := n + 1
+        rows := (items + 2) // 3
+        total := top + rows * (ch + gap) + 24 * s
+        st.total := total
+        off := Min(Max(st.off, 0), Max(0, total - cx.h))
+        st.off := off
+        this.ClipRect(gr, 0, 38 * s, cx.w, cx.h - 38 * s)
+        loop items {
+            i := A_Index
+            x := Mod(i - 1, 3) * (cw + gap)
+            y := top + ((i - 1) // 3) * (ch + gap) - off
+            st.rects.Push([x, y, cw, ch])
+            st.stars.Push(i <= n ? [x + cw - 38 * s, y + 8 * s, 30 * s, 30 * s] : 0)
+            if y + ch < 38 * s || y > cx.h
+                continue
+            hot := (i = st.hot)
+            if i > n {
+                this.FillRR(gr, x, y, cw, ch, 14 * s, hot ? Th.c.sel : Th.c.bg)
+                this.StrokeRR(gr, x + 0.75, y + 0.75, cw - 1.5, ch - 1.5, 14 * s, Th.c.acc, 1.5, true)
+                if i = st.sel
+                    this.StrokeRR(gr, x + 2, y + 2, cw - 4, ch - 4, 12 * s, Th.c.acc, 1)
+                this.Icon(gr, "plus", x + cw / 2 - 17 * s, y + 24 * s, 34 * s, Th.c.acc, Th.c.bg, 1.6)
+                this.TextIn(gr, this.F(cx, 13, true), "Создать триггер", x, y + 74 * s, cw, 26 * s, Th.c.accL)
+                continue
+            }
+            it := st.cards[i]
+            this.FillRR(gr, x, y, cw, ch, 14 * s, hot ? Th.c.field : Th.c.card)
+            if i = st.sel
+                this.StrokeRR(gr, x + 0.75, y + 0.75, cw - 1.5, ch - 1.5, 14 * s, Th.c.acc, 1.5)
+            else
+                this.StrokeRR(gr, x + 0.5, y + 0.5, cw - 1, ch - 1, 14 * s, hot ? Th.c.line2 : Th.c.line, 1)
+            fb := this.F(cx, 13, true)
+            lab := this.Fit(gr, fb, it.trig, cw - 84 * s)
+            lw := this.TextSize(gr, fb, lab)[1] + 22 * s
+            this.FillRR(gr, x + 14 * s, y + 12 * s, lw, 26 * s, 8 * s, hot ? Th.c.card : Th.c.field)
+            this.TextIn(gr, fb, lab, x + 14 * s, y + 12 * s, lw, 26 * s, Th.c.hi)
+            tag := it.off ? "ВЫКЛ" : it.custom ? "СВОЙ" : it.edited ? "ИЗМ." : ""
+            if tag != "" {
+                tc := it.off ? Th.c.dim2 : it.custom ? 0xFF34D399 : 0xFFFBBF24
+                this.TextAtY(gr, this.F(cx, 10, true), tag, x + 14 * s + lw + 8 * s, y + 12 * s, 26 * s, tc)
+            }
+            sr := st.stars[i]
+            if st.favs.Has(it.cat "|" it.trig)
+                this.Star(gr, sr[1] + 15 * s, sr[2] + 15 * s, 7.5 * s, 0xFFFACC15, true)
+            else
+                this.Star(gr, sr[1] + 15 * s, sr[2] + 15 * s, 7.5 * s, (i = st.hot && st.hotStar) ? Th.c.hi : Th.c.dim2, false, 1.3 * s)
+            ft := this.F(cx, 12)
+            lines := this.Wrap(gr, ft, it.fn ? it.txt : GenderReply(it), cw - 28 * s)
+            ty := y + 46 * s
+            loop Min(2, lines.Length) {
+                ln := lines[A_Index]
+                if A_Index = 2 && lines.Length > 2
+                    ln := this.Fit(gr, ft, ln " …", cw - 28 * s)
+                this.TextAtY(gr, ft, ln, x + 14 * s, ty + (A_Index - 1) * 19 * s, 19 * s, it.off ? Th.c.dim2 : Th.c.dimL)
+            }
+            fs := this.F(cx, 11)
+            meta := StrLen(it.txt) " симв."
+            alt := it.alt
+            if alt != "" && alt !== it.trig
+                meta .= " · " alt
+            this.TextAtY(gr, fs, this.Fit(gr, fs, meta, cw - 110 * s), x + 14 * s, y + ch - 30 * s, 22 * s, Th.c.dim2)
+            this.TextRY(gr, this.F(cx, 12), "Изменить →", x + cw - 14 * s, y + ch - 30 * s, 22 * s, hot ? Th.c.hi : Th.c.accL)
+        }
+        this.TextAtY(gr, this.F(cx, 11), "Показано " n " из " st.all, 2 * s, top + rows * (ch + gap) - off - 4 * s, 22 * s, Th.c.dim2)
+        this.ClipOff(gr)
+        this.Rect(gr, 0, 0, cx.w, 38 * s, Th.c.bg)
+        fnt := this.F(cx, 13)
+        x := 0
+        chh := 28 * s
+        for i, c in st.chips {
+            num := String(c[2])
+            lw := this.TextSize(gr, fnt, c[1])[1]
+            nw := this.TextSize(gr, fnt, num)[1]
+            w := lw + nw + 36 * s
+            on := (i = st.chipSel)
+            hv := (i = st.hotChip)
+            this.FillRR(gr, x, 0, w, chh, chh / 2, on ? Th.c.sel : (hv ? Th.c.field : Th.c.card))
+            this.StrokeRR(gr, x + 0.5, 0.5, w - 1, chh - 1, chh / 2, on ? Th.c.acc : Th.c.line, 1)
+            this.TextAtY(gr, fnt, c[1], x + 14 * s, 0, chh, on ? Th.c.hi : Th.c.txt2)
+            this.TextAtY(gr, fnt, num, x + 14 * s + lw + 8 * s, 0, chh, on ? Th.c.accL : Th.c.dim2)
+            st.chipRects.Push([x, 0, w, chh])
+            x += w + 6 * s
+        }
+        this.TrgScroll(cx, st, total)
+    }
+
+    static TrgScroll(cx, st, total) {
+        s := cx.s
+        if total <= cx.h
+            return
+        y0 := (st.mode = "cards") ? 44 * s : 8 * s
+        vh := cx.h - y0 - 6 * s
+        this.FillRR(cx.gr, cx.w - 4 * s, y0, 3 * s, vh, 1.5 * s, Th.c.field)
+        thh := Max(28 * s, vh * cx.h / total)
+        ty := y0 + (vh - thh) * st.off / (total - cx.h)
+        this.FillRR(cx.gr, cx.w - 4 * s, ty, 3 * s, thh, 1.5 * s, Th.c.line2)
+    }
+
+    static DropBitmap(w, h, hot, file, cnt) => this.Render(w, h, (cx) => Gfx.DrawDrop(cx, hot, file, cnt), Th.c.card)
+
+    static DrawDrop(cx, hot, file, cnt) {
+        s := cx.s
+        gr := cx.gr
+        if file = "" {
+            this.FillRR(gr, 0, 0, cx.w, cx.h, 14 * s, hot ? Th.c.selC : Th.c.card)
+            this.StrokeRR(gr, 1, 1, cx.w - 2, cx.h - 2, 14 * s, Th.c.acc, 1.5, true)
+            this.Icon(gr, "upload", cx.w / 2 - 20 * s, 16 * s, 40 * s, Th.c.acc, Th.c.card, 1.6)
+            this.TextIn(gr, this.F(cx, 13), "Перетащи файл сюда или выбери на компьютере", 0, cx.h - 38 * s, cx.w, 24 * s, Th.c.txt2)
+            return
+        }
+        this.FillRR(gr, 0, 0, cx.w, cx.h, 12 * s, Th.c.field)
+        this.StrokeRR(gr, 0.5, 0.5, cx.w - 1, cx.h - 1, 12 * s, Th.c.line, 1)
+        this.Icon(gr, "check", 14 * s, (cx.h - 18 * s) / 2, 18 * s, 0xFF3FB950, Th.c.field, 2.2)
+        fn := this.F(cx, 13)
+        this.TextAt(gr, fn, this.Fit(gr, fn, file, cx.w - 190 * s), 42 * s, cx.h, Th.c.hi)
+        lab := cnt " " Plural(cnt, "триггер", "триггера", "триггеров")
+        this.TextRY(gr, this.F(cx, 12), lab, cx.w - 14 * s, 0, cx.h, Th.c.dim)
+    }
+
+    static ThemesBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawThemes(cx, st), Th.c.bg)
+
+    static ThemePrev(gr, s, px, py, pw, ph, pal) {
+        this.FillRR(gr, px, py, pw, ph, 9 * s, pal.bg)
+        this.ClipRect(gr, px, py, 24 * s, ph)
+        this.FillRR(gr, px, py, 40 * s, ph, 9 * s, pal.side)
+        this.ClipOff(gr)
+        this.FillRR(gr, px + 6 * s, py + 9 * s, 12 * s, 5 * s, 2.5 * s, pal.acc)
+        this.FillRR(gr, px + 6 * s, py + 19 * s, 12 * s, 4 * s, 2 * s, pal.line2)
+        this.FillRR(gr, px + 6 * s, py + 28 * s, 12 * s, 4 * s, 2 * s, pal.line2)
+        this.StrokeRR(gr, px + 0.5, py + 0.5, pw - 1, ph - 1, 9 * s, pal.line, 1)
+        this.FillRR(gr, px + 30 * s, py + 8 * s, 40 * s, 5 * s, 2.5 * s, pal.line2)
+        this.FillEllipse(gr, px + pw - 14 * s, py + 7 * s, 6 * s, pal.acc)
+        bw := (pw - 30 * s - 18 * s) / 2
+        this.FillRR(gr, px + 30 * s, py + 20 * s, bw, 34 * s, 6 * s, pal.card)
+        this.StrokeRR(gr, px + 30.5 * s, py + 20.5 * s, bw - 1, 34 * s - 1, 6 * s, pal.line, 1)
+        this.FillRR(gr, px + 38 * s, py + 46 * s, bw - 16 * s, 3 * s, 1.5 * s, pal.acc)
+        this.FillRR(gr, px + 30 * s + bw + 8 * s, py + 20 * s, bw, 34 * s, 6 * s, pal.card)
+        this.StrokeRR(gr, px + 30.5 * s + bw + 8 * s, py + 20.5 * s, bw - 1, 34 * s - 1, 6 * s, pal.line, 1)
+    }
+
+    static ThemePrevBitmap(w, h, pal, bg) => this.Render(w, h, (cx) => Gfx.ThemePrev(cx.gr, cx.s, 0, 0, cx.w, cx.h, pal), bg)
+
+    static ThemeMockBitmap(w, h, pal, bg, name := "") => this.Render(w, h, (cx) => Gfx.ThemeMock(cx, 0, 0, cx.w, cx.h, pal, name), bg)
+
+    static ThemeMock(cx, x, y, w, h, pal, name) {
+        s := cx.s
+        gr := cx.gr
+        r := 10 * s
+        hh := 24 * s, fh := 18 * s, sw := 84 * s
+        f75 := this.F(cx, 7.5), f8 := this.F(cx, 8), f8b := this.F(cx, 8, true)
+        f9b := this.F(cx, 9, true), f12b := this.F(cx, 12, true)
+
+        this.FillRR(gr, x, y, w, h, r, pal.bg)
+        this.ClipRect(gr, x, y, w, hh)
+        this.FillRR(gr, x, y, w, hh + 24 * s, r, pal.bar)
+        this.ClipOff(gr)
+        this.ClipRect(gr, x, y + h - fh, w, fh)
+        this.FillRR(gr, x, y + h - fh - 24 * s, w, fh + 24 * s, r, pal.bar)
+        this.ClipOff(gr)
+        this.Rect(gr, x, y + hh - 1 * s, w, 1 * s, pal.line0)
+        this.Rect(gr, x, y + h - fh, w, 1 * s, pal.line0)
+
+        pts := this.Scl([25, 13, 16, 25, 23, 25, 22, 33, 31, 21, 24, 21], x + 3 * s, y, s * 0.52)
+        this.FillPoly(gr, pts, pal.logo)
+        this.TextAtY(gr, f9b, "AutoHotKey", x + 26 * s, y, hh, pal.hi)
+        this.FillEllipse(gr, x + w - 32 * s, y + 9 * s, 6 * s, pal.line2)
+        this.FillEllipse(gr, x + w - 18 * s, y + 9 * s, 6 * s, pal.line2)
+
+        this.Rect(gr, x, y + hh, sw, h - hh - fh, pal.side)
+        this.Rect(gr, x + sw, y + hh, 1 * s, h - hh - fh, pal.line0)
+        labels := ["Главное", "Настройки", "Ивенты", "Темы"]
+        for i, lbl in labels {
+            iy := y + hh + 8 * s + (i - 1) * 19 * s
+            act := (i = 1)
+            if act
+                this.FillRR(gr, x + 6 * s, iy, sw - 12 * s, 16 * s, 5 * s, pal.sel)
+            this.FillRR(gr, x + 13 * s, iy + 4.5 * s, 7 * s, 7 * s, 2 * s, act ? pal.acc : pal.dim2)
+            this.TextAtY(gr, f8, lbl, x + 25 * s, iy, 16 * s, act ? pal.hi : pal.dimL)
+        }
+
+
+        c0 := x + sw + 14 * s
+        cw := w - sw - 28 * s
+        empty := (Trim(name) = "")
+        nm := empty ? "Название темы" : name
+        this.TextXY(gr, f12b, this.Fit(gr, f12b, nm, cw), c0, y + hh + 7 * s, empty ? pal.dim2 : pal.hi)
+        this.TextXY(gr, f8, "Так будет выглядеть интерфейс", c0, y + hh + 26 * s, pal.dim)
+
+        cy := y + hh + 46 * s
+        ch := 42 * s
+        cwid := (cw - 8 * s) / 2
+
+        this.FillRR(gr, c0, cy, cwid, ch, 7 * s, pal.card)
+        this.StrokeRR(gr, c0 + 0.5, cy + 0.5, cwid - 1, ch - 1, 7 * s, pal.line, 1)
+        this.TextXY(gr, f8, "Сегодня", c0 + 8 * s, cy + 6 * s, pal.dim)
+        this.TextXY(gr, f12b, "128", c0 + 8 * s, cy + 16 * s, pal.hi)
+        this.FillRR(gr, c0 + 8 * s, cy + 36 * s, cwid - 16 * s, 3 * s, 1.5 * s, pal.line2)
+        this.FillRR(gr, c0 + 8 * s, cy + 36 * s, (cwid - 16 * s) * 0.62, 3 * s, 1.5 * s, pal.acc)
+
+        x2 := c0 + cwid + 8 * s
+        this.FillRR(gr, x2, cy, cwid, ch, 7 * s, pal.card)
+        this.StrokeRR(gr, x2 + 0.5, cy + 0.5, cwid - 1, ch - 1, 7 * s, pal.line, 1)
+        this.FillRR(gr, x2 + 8 * s, cy + 7 * s, cwid - 16 * s, 15 * s, 5 * s, pal.acc)
+        this.TextIn(gr, f8b, "Применить", x2 + 8 * s, cy + 7 * s, cwid - 16 * s, 15 * s, pal.onacc)
+        this.FillRR(gr, x2 + 8 * s, cy + 25 * s, cwid - 16 * s, 12 * s, 5 * s, pal.field)
+        this.StrokeRR(gr, x2 + 8.5 * s, cy + 25.5 * s, cwid - 17 * s, 12 * s - 1, 5 * s, pal.line, 1)
+        this.TextIn(gr, f8, "Отмена", x2 + 8 * s, cy + 25 * s, cwid - 16 * s, 12 * s, pal.txt2)
+
+        this.TextAtY(gr, f75, "Изменения применяются после сохранения", c0, y + h - fh, fh, pal.dim2)
+        this.FillRR(gr, x + w - 14 * s - 56 * s, y + h - fh + 3.5 * s, 56 * s, 11 * s, 4 * s, pal.acc)
+        this.TextIn(gr, f75, "Сохранить", x + w - 14 * s - 56 * s, y + h - fh + 3.5 * s, 56 * s, 11 * s, pal.onacc)
+
+        this.StrokeRR(gr, x + 0.5, y + 0.5, w - 1, h - 1, r, pal.line, 1)
+    }
+
+    static DrawThemes(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        st.rects := []
+        st.dels := []
+        st.edits := []
+        st.favs := []
+        gap := 12 * s
+        cw := (cx.w - 2 * gap) / 3
+        chh := 122 * s
+        rows := (st.list.Length + 2) // 3
+        total := rows * (chh + gap)
+        st.total := total
+        off := Min(Max(st.off, 0), Max(0, total - cx.h))
+        st.off := off
+        for i, d in st.list {
+            x := Mod(i - 1, 3) * (cw + gap)
+            y := ((i - 1) // 3) * (chh + gap) - off
+            st.rects.Push([x, y, cw, chh])
+            st.dels.Push(0)
+            st.edits.Push(0)
+            st.favs.Push(0)
+            if y + chh < 0 || y > cx.h
+                continue
+            pal := Th.Argb(Th.Pal(d))
+            act := (d.id = st.active)
+            hot := (i = st.hot)
+            custom := d.HasProp("custom") && d.custom
+            cur := (i = st.sel)
+            this.FillRR(gr, x, y, cw, chh, 14 * s, act ? Th.c.sel : ((hot || cur) ? Th.c.field : Th.c.card))
+            if cur
+                this.StrokeRR(gr, x + 0.75, y + 0.75, cw - 1.5, chh - 1.5, 14 * s, Th.c.acc, 1.5)
+            else
+                this.StrokeRR(gr, x + 0.75, y + 0.75, cw - 1.5, chh - 1.5, 14 * s, act ? Th.c.acc : (hot ? Th.c.line2 : Th.c.line), act ? 1.5 : 1)
+            this.ThemePrev(gr, s, x + 10 * s, y + 10 * s, cw - 20 * s, 62 * s, pal)
+            isFav := ThemeFav(d.id)
+            fd := 26 * s
+            fr := [x + cw - 18 * s - fd, y + 16 * s, fd, fd]
+            st.favs[i] := fr
+            this.FillEllipse(gr, fr[1], fr[2], fd, (i = st.hotFav) ? 0xCC000000 : 0x99000000)
+            if isFav
+                this.Star(gr, fr[1] + fd / 2, fr[2] + fd / 2, 7.4 * s, 0xFFFACC15, true)
+            else
+                this.Star(gr, fr[1] + fd / 2, fr[2] + fd / 2, 7.4 * s, (i = st.hotFav) ? 0xFFFACC15 : 0xFFFFFFFF, false, 1.4 * s)
+
+            ex := x + cw - 36 * s
+            if custom && !act {
+                dr := [ex, y + 94 * s, 24 * s, 22 * s]
+                st.dels[i] := dr
+                this.Icon(gr, "trash", dr[1] + 4 * s, dr[2] + 2 * s, 18 * s, (i = st.hotDel) ? 0xFFF87171 : Th.c.dim2, Th.c.card, 1.6)
+                ex -= 26 * s
+            }
+            er := [ex, y + 94 * s, 24 * s, 22 * s]
+            st.edits[i] := er
+            this.Icon(gr, "pencil", er[1] + 4 * s, er[2] + 2 * s, 18 * s, (i = st.hotEdit) ? Th.c.accL : Th.c.dim2, Th.c.card, 1.6)
+
+            fn := this.F(cx, 15, true)
+            fr2 := this.F(cx, 13)
+            right := act ? (22 * s + 8 * s) : (this.TextSize(gr, fr2, "Применить")[1] + 8 * s)
+            this.TextAtY(gr, fn, this.Fit(gr, fn, d.name, cw - 28 * s - right), x + 14 * s, y + 78 * s, 24 * s, Th.c.hi)
+            if act {
+                r := 11 * s
+                this.FillEllipse(gr, x + cw - 14 * s - 2 * r, y + 78 * s, 2 * r, Th.c.acc)
+                this.Icon(gr, "check", x + cw - 14 * s - 2 * r + 4 * s, y + 82 * s, 14 * s, Th.c.onacc, Th.c.acc, 2.2)
+            } else
+                this.TextRY(gr, fr2, "Применить", x + cw - 14 * s, y + 78 * s, 24 * s, Th.c.accL)
+
+            kind := (d.kind = "light") ? "Светлая" : "Тёмная"
+            if d.HasProp("hc") && d.hc
+                kind .= " · контраст"
+            if custom
+                kind .= " · своя"
+            else if d.HasProp("edited") && d.edited
+                kind .= " · изменена"
+            if act
+                kind .= " · активна"
+            fk := this.F(cx, 12)
+            this.TextAtY(gr, fk, this.Fit(gr, fk, kind, er[1] - 6 * s - (x + 14 * s)), x + 14 * s, y + 98 * s, 18 * s, act ? Th.c.accL : Th.c.dim)
+        }
+        if total > cx.h {
+            vh := cx.h - 8 * s
+            this.FillRR(gr, cx.w - 4 * s, 4 * s, 3 * s, vh, 1.5 * s, Th.c.field)
+            thh := Max(28 * s, vh * cx.h / total)
+            ty := 4 * s + (vh - thh) * st.off / (total - cx.h)
+            this.FillRR(gr, cx.w - 4 * s, ty, 3 * s, thh, 1.5 * s, Th.c.line2)
+        }
+    }
+
+    static LoginChipsBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawLoginChips(cx, st), Th.c.card)
+
+    static DrawLoginChips(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        st.rects := []
+        st.cut := []
+        ft := this.F(cx, 12)
+        if st.items.Length = 0 {
+            st.off := 0
+            this.TextAtY(gr, ft, "Нет команд — нажми «Изменить», чтобы добавить", 2 * s, 0, 28 * s, Th.c.dim2)
+            return
+        }
+        gap := 8 * s
+        aw := cx.w - 8 * s
+        ch := 38 * s
+        mw := 88 * s
+        nat := []
+        for it in st.items {
+            tw := this.TextSize(gr, ft, it.label)[1]
+            nat.Push(Min(aw, Max(mw, tw + 42 * s)))
+        }
+        rowsArr := []
+        cur := []
+        rw := 0
+        for i, w0 in nat {
+            if cur.Length && rw + gap + w0 > aw {
+                rowsArr.Push(cur)
+                cur := []
+                rw := 0
+            }
+            rw += (cur.Length ? gap : 0) + w0
+            cur.Push(i)
+        }
+        if cur.Length
+            rowsArr.Push(cur)
+        lay := []
+        lay.Length := st.items.Length
+        for r, idxs in rowsArr {
+            sum := 0
+            for i in idxs
+                sum += nat[i]
+            used := sum + gap * (idxs.Length - 1)
+            grow := 0
+            if (r < rowsArr.Length || idxs.Length > 1) && used / aw >= 0.72 && used < aw
+                grow := (aw - used) / idxs.Length
+            x := 0
+            for i in idxs {
+                w1 := nat[i] + grow
+                lay[i] := [r - 1, x, w1]
+                x += w1 + gap
+            }
+        }
+        rows := rowsArr.Length
+        total := rows * (ch + gap) - gap
+        off := Min(Max(st.off, 0), Max(0, total - cx.h))
+        st.off := off
+        for i, it in st.items {
+            l := lay[i]
+            x := l[2]
+            y := l[1] * (ch + gap) - off
+            w := l[3]
+            st.rects.Push([x, y, w, ch])
+            if y + ch < 0 || y > cx.h {
+                st.cut.Push(false)
+                continue
+            }
+            on := st.on.Get(it.id, 0) ? true : false
+            hot := (i = st.hot)
+            this.FillRR(gr, x, y, w, ch, 10 * s, on ? (hot ? Th.c.selBH : Th.c.selB) : (hot ? Th.c.line : Th.c.field))
+            this.StrokeRR(gr, x + 0.5, y + 0.5, w - 1, ch - 1, 10 * s, on ? ((Th.c.acc & 0xFFFFFF) | 0xA6000000) : Th.c.line, 1)
+            d := 16 * s
+            bx := x + 11 * s
+            by := y + (ch - d) / 2
+            if on {
+                this.FillEllipse(gr, bx, by, d, Th.c.acc)
+                this.Line(gr, bx + 4.6 * s, by + 8.4 * s, bx + 7 * s, by + 10.8 * s, 0xFFFFFFFF, 1.8 * s)
+                this.Line(gr, bx + 7 * s, by + 10.8 * s, bx + 11.6 * s, by + 5.6 * s, 0xFFFFFFFF, 1.8 * s)
+            } else
+                this.StrokeEllipse(gr, bx + 0.75 * s, by + 0.75 * s, d - 1.5 * s, Th.c.dim2, 1.5 * s)
+            lab := this.Fit(gr, ft, it.label, w - 34 * s - 8 * s)
+            st.cut.Push(lab != it.label)
+            this.TextAtY(gr, ft, lab, x + 34 * s, y, ch, on ? Th.c.txt : Th.c.dim2)
+        }
+        if total > cx.h {
+            vh := cx.h
+            this.FillRR(gr, cx.w - 4 * s, 0, 3 * s, vh, 1.5 * s, Th.c.field)
+            thh := Max(24 * s, vh * cx.h / total)
+            ty := (vh - thh) * off / (total - cx.h)
+            this.FillRR(gr, cx.w - 4 * s, ty, 3 * s, thh, 1.5 * s, Th.c.line2)
+        }
+    }
+
+    static LoginListBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawLoginList(cx, st), Th.c.card)
+
+    static BindListBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawBindList(cx, st), Th.c.card)
+
+    static BindBarBitmap(w, h, total, visible, off) => this.Render(w, h
+        , (cx) => Gfx.DrawBindBar(cx, total, visible, off), Th.c.card)
+
+    static DrawBindBar(cx, total, visible, off) {
+        s := cx.s
+        x := (cx.w - 3 * s) / 2
+        this.FillRR(cx.gr, x, 0, 3 * s, cx.h, 1.5 * s, Th.c.field)
+        thumb := Max(24 * s, cx.h * visible / total)
+        y := (cx.h - thumb) * off / (total - visible)
+        this.FillRR(cx.gr, x, y, 3 * s, thumb, 1.5 * s, Th.c.line2)
+    }
+
+    static DrawBindList(cx, st) {
+        s := cx.s, gr := cx.gr
+        st.rects := [], st.dels := [], st.hides := []
+        rh := 46 * s, gap := 6 * s, aw := cx.w - 12 * s
+        total := Max(0, st.rows.Length * (rh + gap) - gap)
+        st.off := Min(Max(st.off, 0), Max(0, total - cx.h))
+        nameFont := this.F(cx, 13, true), cmdFont := this.F(cx, 11)
+        for i, r in st.rows {
+            y := (i - 1) * (rh + gap) - st.off
+            st.rects.Push([0, y, aw, rh])
+            st.dels.Push(0)
+            st.hides.Push(0)
+            if y + rh < 0 || y > cx.h
+                continue
+            selected := i = st.sel
+            bg := selected ? Th.c.sel : (i = st.hot ? Th.c.field : Th.c.card)
+            this.FillRR(gr, 0, y, aw, rh, 12 * s, bg)
+            this.StrokeRR(gr, 0.5, y + 0.5, aw - 1, rh - 1, 12 * s
+                , selected ? Th.c.acc : (i = st.hot ? Th.c.line2 : Th.c.line), 1)
+            d := 20 * s
+            bx := 14 * s, by := y + (rh - d) / 2
+            st.hides[i] := [bx, by, d, d]
+            if r.hide
+                this.StrokeEllipse(gr, bx + 0.75 * s, by + 0.75 * s, d - 1.5 * s, Th.c.dim2, 1.5 * s)
+            else {
+                this.FillEllipse(gr, bx, by, d, Th.c.acc)
+                this.Line(gr, bx + 5.5 * s, by + 10 * s, bx + 8.5 * s, by + 13 * s, Th.c.onacc, 2 * s)
+                this.Line(gr, bx + 8.5 * s, by + 13 * s, bx + 14.5 * s, by + 6.5 * s, Th.c.onacc, 2 * s)
+            }
+            mode := r.sendNow ? "сразу" : "в чате"
+            if r.builtIn
+                this.TextRY(gr, cmdFont, "встроенная · " mode, aw - 16 * s, y, rh, Th.c.dim2)
+            else {
+                dr := [aw - 38 * s, y + 11 * s, 24 * s, 24 * s]
+                st.dels[i] := dr
+                this.Icon(gr, "trash", dr[1] + 3 * s, dr[2] + 3 * s, 18 * s
+                    , (st.hot = i && st.hotKind = "del") ? 0xFFF87171 : Th.c.dim2, bg, 1.6)
+                this.TextRY(gr, cmdFont, mode, aw - 54 * s, y, rh, Th.c.dim2)
+            }
+            maxW := r.builtIn ? aw - 210 * s : aw - 160 * s
+            this.TextAtY(gr, nameFont, this.Fit(gr, nameFont, r.name, maxW), 46 * s, y + 3 * s, 22 * s, r.hide ? Th.c.dim : Th.c.hi)
+            this.TextAtY(gr, cmdFont, this.Fit(gr, cmdFont, r.cmd, maxW), 46 * s, y + 24 * s, 17 * s, r.hide ? Th.c.dim2 : Th.c.dimL)
+        }
+        if total > cx.h {
+            this.FillRR(gr, cx.w - 4 * s, 0, 3 * s, cx.h, 1.5 * s, Th.c.field)
+            thumb := Max(28 * s, cx.h * cx.h / total)
+            ty := (cx.h - thumb) * st.off / (total - cx.h)
+            this.FillRR(gr, cx.w - 4 * s, ty, 3 * s, thumb, 1.5 * s, Th.c.line2)
+        }
+    }
+
+    static DrawLoginList(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        st.rects := []
+        st.edits := []
+        st.dels := []
+        rh := 46 * s
+        gap := 6 * s
+        aw := cx.w - 12 * s
+        n := st.rows.Length
+        total := Max(0, n * (rh + gap) - gap)
+        off := Min(Max(st.off, 0), Max(0, total - cx.h))
+        st.off := off
+        fnt := this.F(cx, 14)
+        fs := this.F(cx, 11)
+        for i, r in st.rows {
+            y := (i - 1) * (rh + gap) - off
+            st.rects.Push([0, y, aw, rh])
+            st.edits.Push(0)
+            st.dels.Push(0)
+            if y + rh < 0 || y > cx.h
+                continue
+            hot := (i = st.hot)
+            on := r.shown
+            bg := on ? Th.c.sel : (hot ? Th.c.field : Th.c.card)
+            this.FillRR(gr, 0, y, aw, rh, 12 * s, bg)
+            if r.id = st.editId
+                this.StrokeRR(gr, 1, y + 1, aw - 2, rh - 2, 12 * s, Th.c.accL, 2)
+            else
+                this.StrokeRR(gr, 0.5, y + 0.5, aw - 1, rh - 1, 12 * s, on ? Th.c.acc : (hot ? Th.c.line2 : Th.c.line), 1)
+            d := 20 * s
+            bx := 14 * s
+            by := y + (rh - d) / 2
+            if on {
+                this.FillEllipse(gr, bx, by, d, Th.c.acc)
+                this.Line(gr, bx + 5.5 * s, by + 10 * s, bx + 8.5 * s, by + 13 * s, Th.c.onacc, 2 * s)
+                this.Line(gr, bx + 8.5 * s, by + 13 * s, bx + 14.5 * s, by + 6.5 * s, Th.c.onacc, 2 * s)
+            } else
+                this.StrokeEllipse(gr, bx + 0.75 * s, by + 0.75 * s, d - 1.5 * s, Th.c.dim2, 1.5 * s)
+            right := 16 * s
+            if r.custom {
+                isz := 18 * s
+                dr := [aw - 14 * s - 24 * s, y + (rh - 24 * s) / 2, 24 * s, 24 * s]
+                er := [dr[1] - 28 * s, dr[2], 24 * s, 24 * s]
+                st.dels[i] := dr
+                st.edits[i] := er
+                this.Icon(gr, "trash", dr[1] + 3 * s, dr[2] + 3 * s, isz, (st.hotKind = "del" && i = st.hot) ? 0xFFF87171 : Th.c.dim2, bg, 1.6)
+                this.Icon(gr, "pencil", er[1] + 3 * s, er[2] + 3 * s, isz, (st.hotKind = "edit" && i = st.hot) ? Th.c.accL : Th.c.dim2, bg, 1.6)
+                right := aw - er[1] + 8 * s
+            } else {
+                this.TextRY(gr, fs, "встроенная", aw - 16 * s, y, rh, Th.c.dim2)
+                right := this.TextSize(gr, fs, "встроенная")[1] + 30 * s
+            }
+            lab := this.Fit(gr, fnt, r.text, aw - 50 * s - right)
+            this.TextAtY(gr, fnt, lab, 46 * s, y, rh, on ? Th.c.hi : Th.c.dim)
+        }
+        if n = 0
+            this.TextAtY(gr, fnt, "Список пуст", 4 * s, 0, 40 * s, Th.c.dim2)
+        if total > cx.h {
+            vh := cx.h
+            this.FillRR(gr, cx.w - 4 * s, 0, 3 * s, vh, 1.5 * s, Th.c.field)
+            thh := Max(28 * s, vh * cx.h / total)
+            ty := (vh - thh) * off / (total - cx.h)
+            this.FillRR(gr, cx.w - 4 * s, ty, 3 * s, thh, 1.5 * s, Th.c.line2)
+        }
+    }
+
+    static IconPickBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawIconPick(cx, st), Th.c.card)
+
+    static DrawIconPick(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        st.itemR := []
+        st.cellR := []
+        lw := 168 * s
+        rh := 34 * s
+        fn := this.F(cx, 13)
+        itemTotal := st.items.Length * (rh + 4 * s) - 4 * s
+        st.itemMax := Max(0, itemTotal - cx.h)
+        st.itemOff := Min(Max(st.itemOff, 0), st.itemMax)
+        this.ClipRect(gr, 0, 0, lw, cx.h)
+        for i, it in st.items {
+            y := (i - 1) * (rh + 4 * s) - st.itemOff
+            if y + rh <= 0 || y >= cx.h
+                continue
+            on := (i = st.sel)
+            hot := (i = st.hotItem)
+            st.itemR.Push([i, 0, y, lw, rh])
+            bg := on ? Th.c.sel : (hot ? Th.c.field : Th.c.card)
+            this.FillRR(gr, 0, y, lw, rh, 10 * s, bg)
+            if on
+                this.StrokeRR(gr, 0.75, y + 0.75, lw - 1.5, rh - 1.5, 10 * s, Th.c.acc, 1.5)
+            this.Icon(gr, st.cur[it[1]], 12 * s, y + (rh - 18 * s) / 2, 18 * s, on ? Th.c.accL : Th.c.dim, bg, 1.8)
+            this.TextAtY(gr, fn, this.Fit(gr, fn, it[3], lw - 48 * s), 40 * s, y, rh, on ? Th.c.hi : Th.c.txt2)
+        }
+        this.ClipOff(gr)
+        if st.itemMax > 0 {
+            this.FillRR(gr, lw - 4 * s, 0, 3 * s, cx.h, 1.5 * s, Th.c.field)
+            thumb := Max(28 * s, cx.h * cx.h / itemTotal)
+            this.FillRR(gr, lw - 4 * s, (cx.h - thumb) * st.itemOff / st.itemMax, 3 * s, thumb, 1.5 * s, Th.c.line2)
+        }
+        gx := lw + 18 * s
+        gw := cx.w - gx
+        sel := st.items[st.sel]
+        this.TextAtY(gr, this.F(cx, 11, true), "ЗНАЧОК ДЛЯ «" StrUpper(sel[3]) "»", gx, 0, 20 * s, Th.c.dim2)
+        cell := 48 * s
+        gap := 8 * s
+        cols := Max(1, Floor((gw + gap) / (cell + gap)))
+        rows := (st.names.Length + cols - 1) // cols
+        gridTop := 28 * s
+        gridH := cx.h - gridTop
+        gridTotal := rows * (cell + gap) - gap
+        st.iconMax := Max(0, gridTotal - gridH)
+        st.iconOff := Min(Max(st.iconOff, 0), st.iconMax)
+        curIc := st.cur[sel[1]]
+        this.ClipRect(gr, gx, gridTop, gw, gridH)
+        for i, n in st.names {
+            x := gx + Mod(i - 1, cols) * (cell + gap)
+            y := gridTop + ((i - 1) // cols) * (cell + gap) - st.iconOff
+            if y + cell <= gridTop || y >= cx.h
+                continue
+            on := (n = curIc)
+            hot := (i = st.hotCell)
+            st.cellR.Push([i, x, y, cell, cell])
+            bg := on ? Th.c.sel : (hot ? Th.c.field : Th.c.card)
+            this.FillRR(gr, x, y, cell, cell, 12 * s, bg)
+            if on
+                this.StrokeRR(gr, x + 0.75, y + 0.75, cell - 1.5, cell - 1.5, 12 * s, Th.c.acc, 1.5)
+            else
+                this.StrokeRR(gr, x + 0.5, y + 0.5, cell - 1, cell - 1, 12 * s, hot ? Th.c.line2 : Th.c.line, 1)
+            isz := 22 * s
+            this.Icon(gr, n, x + (cell - isz) / 2, y + (cell - isz) / 2, isz, on ? Th.c.accL : (hot ? Th.c.hi : Th.c.dim), bg, 1.8)
+        }
+        this.ClipOff(gr)
+        if st.iconMax > 0 {
+            this.FillRR(gr, cx.w - 4 * s, gridTop, 3 * s, gridH, 1.5 * s, Th.c.field)
+            thumb := Max(28 * s, gridH * gridH / gridTotal)
+            this.FillRR(gr, cx.w - 4 * s, gridTop + (gridH - thumb) * st.iconOff / st.iconMax, 3 * s, thumb, 1.5 * s, Th.c.line2)
+        }
+    }
+
+    static ThemeChipsBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawThemeChips(cx, st), Th.c.bg)
+
+    static DrawThemeChips(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        st.rects := []
+        x := 0
+        fnt := this.F(cx, 13)
+        for i, c in st.chips {
+            num := String(c[2])
+            lw := this.TextSize(gr, fnt, c[1])[1]
+            nw := this.TextSize(gr, fnt, num)[1]
+            w := lw + nw + 36 * s
+            on := (i = st.sel)
+            this.FillRR(gr, x, 0, w, cx.h, cx.h / 2, on ? Th.c.sel : Th.c.card)
+            this.StrokeRR(gr, x + 0.5, 0.5, w - 1, cx.h - 1, cx.h / 2, on ? Th.c.acc : Th.c.line, 1)
+            this.TextAt(gr, fnt, c[1], x + 14 * s, cx.h, on ? Th.c.hi : Th.c.txt2)
+            this.TextAt(gr, fnt, num, x + 14 * s + lw + 8 * s, cx.h, on ? Th.c.accL : Th.c.dim2)
+            st.rects.Push([x, w])
+            x += w + 6 * s
+        }
+    }
+}
+class Hover {
+    static items := Map()
+    static alias := Map()
+    static users := Map()
+    static cur := 0
+    static fn := 0
+
+    static Add(c, normal, hover, ex := "", top := "", fn := "") {
+        this.items[c.Hwnd] := {c: c, n: normal, h: hover, ex: ex ? ex : [], top: top ? top : [], fn: fn ? fn : 0}
+    }
+
+    static Paint(it, col) {
+        if it.fn {
+            it.fn.Call(col = it.h)
+            return
+        }
+        it.c.Opt("Background" col)
+        it.c.Redraw()
+        for e in it.ex {
+            e.Opt("Background" col)
+            e.Redraw()
+        }
+        for t in it.top
+            t.Redraw()
+    }
+
+    static SetBase(c, normal) {
+        if this.items.Has(c.Hwnd) {
+            it := this.items[c.Hwnd]
+            it.n := normal
+            this.Paint(it, normal)
+        }
+    }
+
+    static RemoveGui(g) {
+        dead := []
+        for hwnd, it in this.items {
+            try {
+                if it.c.Gui = g
+                    dead.Push(hwnd)
+            } catch
+                dead.Push(hwnd)
+        }
+        for hwnd in dead
+            this.items.Delete(hwnd)
+        this.cur := 0
+    }
+
+    static Start(g) {
+        this.users[g.Hwnd] := true
+        if !this.fn
+            this.fn := () => Hover.Tick()
+        SetTimer(this.fn, 40)
+    }
+
+    static Stop(g) {
+        this.users.Delete(g.Hwnd)
+        if this.users.Count = 0 && this.fn
+            SetTimer(this.fn, 0)
+        this.Leave()
+    }
+
+    static Leave() {
+        if this.cur && this.items.Has(this.cur) {
+            it := this.items[this.cur]
+            try this.Paint(it, it.n)
+        }
+        this.cur := 0
+    }
+
+    static Tick() {
+        try {
+            MouseGetPos(, , , &ctl, 2)
+            ctl := this.alias.Get(ctl, ctl)
+            if ctl = this.cur
+                return
+            this.Leave()
+            if this.items.Has(ctl) {
+                it := this.items[ctl]
+                this.Paint(it, it.h)
+                this.cur := ctl
+            }
+        }
+    }
+}
+
+HsCatIcon(cat) {
+    static m := Map("Избранное", "star", "Телепорты", "pin", "Наказания", "shield", "Команды", "term"
+        , "Ответы игрокам", "msg", "Дискорд", "headset"
+        , "Репорты", "ev", "Мероприятия", "ev", "Пол", "female"
+        , "Справка по игре", "book", "Боевой пропуск и обновления", "ticket"
+        , "Предметы и транспорт", "car", "Работы и локации", "briefcase"
+        , "Навыки персонажа", "skill")
+    return m.Get(cat, "cheat")
+}
+
+HsCatColor(cat) {
+    static m := Map("Избранное", 0xFFFACC15, "Телепорты", 0xFF6EA0FF, "Наказания", 0xFFF87171, "Команды", 0xFFA78BFA
+        , "Ответы игрокам", 0xFF34D399, "Дискорд", 0xFF818CF8
+        , "Репорты", 0xFFFBBF24, "Мероприятия", 0xFFFF8A4B, "Пол", 0xFFF472B6
+        , "Справка по игре", 0xFFFB923C, "Боевой пропуск и обновления", 0xFFE879F9
+        , "Предметы и транспорт", 0xFF38BDF8, "Работы и локации", 0xFF84CC16
+        , "Навыки персонажа", 0xFFC084FC)
+    return m.Get(cat, 0xFF8A8A8A)
+}
+
+Toast(text, ms := 1800, border := 0xFF8C4F) {
+    static cur := 0
+    Critical("On")
+    if cur {
+        try cur.Destroy()
+    }
+    t := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20 +E0x80000")
+    cur := t
+    try {
+        t.BackColor := UI.HEAD
+        t.MarginX := 20, t.MarginY := 12
+        UI.Font_(t, "s12 norm")
+        t.Add("Text", "", text)
+        UI.Alpha(t, 0)
+        t.Show("NoActivate x-9999 y-9999")
+        t.GetPos(, , &w, &h)
+        t.Move((A_ScreenWidth - w) // 2, 40)
+        UI.Frame(t, border)
+        UI.Alpha(t, 238)
+    } catch {
+        try t.Destroy()
+        Critical("Off")
+        return
+    }
+    Critical("Off")
+    SetTimer(() => (IsObject(t) ? Toast_Kill(t) : 0), -ms)
+}
+
+Toast_Kill(t) {
+    try t.Destroy()
+}
+
+LayoutRU() {
+    try SendMessage(0x50, 0, 0x4190419, , "A")
+}
+
+LayoutEN() {
+    try SendMessage(0x50, 0, 0x4090409, , "A")
+}
+
+ChatCmd(cmd, pre := 400, post := 400) {
+    LayoutRU()
+    Send("{T}")
+    Sleep(pre)
+    Send(cmd)
+    Sleep(post)
+}
+
+
+ChatRaw(cmd, pre := 300, post := 300) {
+    Send("{T}")
+    Sleep(pre)
+    Send(cmd)
+    Sleep(post)
+}
+
+InList(arr, v) {
+    for item in arr {
+        if item = v
+            return true
+    }
+    return false
+}
+
+class Counter {
+    static Add(n, clip := true) {
+        Cfg.RollDay()
+        wd := Cfg.WD()
+        newDay := Max(0, Cfg.Day + n)
+        d := newDay - Cfg.Day
+        Cfg.Day := newDay
+        Cfg.Days[wd] := newDay
+        Cfg.Week := Max(0, Cfg.Week + d)
+        Cfg.SaveCounter()
+        Overlay.Update()
+        if clip
+            A_Clipboard := ""
+    }
+}
+
+class Overlay {
+    static g := 0, tDay := 0, tWeek := 0, tDot := 0, shown := true, active := false, moving := false
+
+    static Create(alpha := 225) {
+        g := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20 +E0x80000")
+        g.BackColor := UI.BG
+        g.MarginX := 0, g.MarginY := 0
+        UI.Font_(g, "s11 bold", Th.s.hi)
+        this.tDay := g.Add("Text", "x0 y0 w104 h30 Center +0x200 +0x100 Background" UI.BG, "")
+        UI.Font_(g, "s11 bold", UI.ACC)
+        this.tWeek := g.Add("Text", "x104 y0 w108 h30 Center +0x200 +0x100 Background" UI.HEAD, "")
+        g.SetFont("s13 norm c6B7280", "Segoe UI Symbol")
+        this.tDot := g.Add("Text", "x212 y0 w32 h30 Center +0x200 +0x100 Background" UI.BG, "●")
+        for c in [this.tDay, this.tWeek, this.tDot]
+            UI.Drag(c, g)
+        this.g := g
+        this.shown := !Cfg.OverlayHidden
+        this.Update()
+        UI.Alpha(g, alpha)
+        UI.Frame(g, 0x404040)
+        g.Show("NoActivate x" Cfg.X " y" Cfg.Y " w244 h30" (this.shown ? "" : " Hide"))
+    }
+
+    static Recolor() => this.RecolorDone(this.RecolorPrep())
+
+    static RecolorPrep() {
+        if !this.g
+            return 0
+        if this.moving
+            this.EndMove(this.g.Hwnd)
+        old := this.g
+        this.g := 0
+        this.Create(0)
+        ng := this.g
+        this.SetActive(this.active)
+        if !this.shown
+            ng.Hide()
+        return {old: old, ng: ng, vis: this.shown}
+    }
+
+    static RecolorDone(o) {
+        if !o
+            return
+        UI.Alpha(o.ng, 225)
+        UI.Forget(o.old)
+        try o.old.Destroy()
+    }
+
+    static Update() {
+        if !this.g
+            return
+        this.tDay.Text := "День: " Cfg.Day
+        this.tWeek.Text := "Неделя: " Cfg.Week
+        try Settings.MainRefresh()
+    }
+
+    static SetActive(on) {
+        this.active := on
+        if !this.tDot
+            return
+        try {
+            this.tDot.SetFont("c" (Cfg.ClickerEnabled ? "D9828B" : on ? "22C55E" : "6B7280"))
+            this.tDot.Redraw()
+        }
+    }
+
+    static Move() {
+        if this.g
+            this.g.Move(Cfg.X, Cfg.Y)
+    }
+
+    static BeginMove() {
+        if !this.g
+            return
+        if this.moving {
+            this.EndMove(this.g.Hwnd)
+            return
+        }
+        if !this.shown {
+            Toast("Сначала покажите счётчик")
+            return
+        }
+        this.moving := true
+        this.g.Opt("-E0x20")
+        try UI.BtnSet(Settings.overlayMoveBtn, "Готово")
+        Toast("Перетащите счётчик мышью")
+    }
+
+    static EndMove(hwnd) {
+        if !this.moving || !this.g || hwnd != this.g.Hwnd
+            return
+        this.g.GetPos(&x, &y)
+        this.g.Opt("+E0x20")
+        this.moving := false
+        Cfg.X := x, Cfg.Y := y
+        try {
+            IniWrite(x, INI_FILE, "Coords", "X")
+            IniWrite(y, INI_FILE, "Coords", "Y")
+        } catch Error {
+            Toast("Не удалось сохранить положение счётчика")
+        }
+        try UI.BtnSet(Settings.overlayMoveBtn, "Переместить")
+    }
+
+    static Toggle() {
+        if !this.g
+            return
+        if this.moving
+            this.EndMove(this.g.Hwnd)
+        if this.shown
+            this.g.Hide()
+        else
+            this.g.Show("NoActivate")
+        this.shown := !this.shown
+        Cfg.OverlayHidden := !this.shown
+        try IniWrite(Cfg.OverlayHidden, INI_FILE, "Overlay", "Hidden")
+        catch Error
+            Toast("Не удалось сохранить видимость счётчика")
+        try UI.BtnSet(Settings.overlayVisibilityBtn, this.shown ? "Скрыть" : "Показать", "", this.shown ? "g" : "p")
+    }
+}
+
+ChatCustom(cmd) {
+    Send("{T}")
+    Sleep(300)
+    Send("{Raw}" cmd)
+    Send("{Enter}")
+    Sleep(300)
+}
+
+Act_Vhod() {
+    LayoutEN()
+    L := Map()
+    for k, v in Cfg.Login
+        L[k] := v && !Cfg.LoginHide.Has(k)
+    if L["templeader"]
+        ChatRaw("/templeader " Cfg.Fraction "{Enter}")
+    if L["gm"]
+        ChatRaw("/gm{Enter}")
+    if L["esp"]
+        ChatRaw("/esp 3{Enter}")
+    if L["chide"]
+        ChatRaw("/chide{Enter}")
+    if L["settime"]
+        ChatRaw("/settimelocal " Cfg.SetTime "{Enter}")
+    if L["dl"]
+        ChatRaw("/dl{Enter}")
+    if L["setdim"] {
+        Send("{T}")
+        Sleep(300)
+        Send("/setdim  " Cfg.Dimension "{left 3}")
+        while !GetKeyState("Enter", "P")
+            Sleep(100)
+        while GetKeyState("Enter", "P")
+            Sleep(50)
+    }
+    if L["weather"]
+        ChatRaw("/setweatherlocal extrasunny{Enter}")
+    if L["snow"]
+        ChatRaw("/togglesnow 0{Enter}")
+    if L["advtoggle"]
+        ChatRaw("/advtoggle 0{Enter}")
+    for c in Cfg.LoginCustom {
+        if c.on && !c.hide
+            ChatCustom(c.cmd)
+    }
+}
+
+Act_RepPlus() => Counter.Add(1)
+Act_RepMinus() => Counter.Add(-1)
+
+Act_FamStart() {
+    Sleep(150)
+    Send("{t}")
+    Sleep(150)
+    Send("/startfamtimer " Cfg.Fam " " Cfg.Radius " 120")
+}
+
+Act_FamList() {
+    Sleep(150)
+    Send("{t}")
+    Sleep(150)
+    Send("/listfamtimers{enter}")
+}
+
+Act_FamStop() {
+    Sleep(150)
+    Send("{t}")
+    Sleep(150)
+    Send("/stopfamtimer{space}")
+}
+
+Act_FamContinue() {
+    Sleep(150)
+    Send("{t}")
+    Sleep(150)
+    Send("/continuefamtimer{space}")
+}
+
+Act_FamDelete() {
+    Sleep(150)
+    Send("{t}")
+    Sleep(150)
+    Send("/deletefamtimer{space}")
+}
+
+Act_FEventOn() {
+    Sleep(150)
+    BlockInput("SendAndMouse")
+    Send("{t}")
+    Sleep(150)
+    Send("/feventon " Cfg.Fam "{space}")
+}
+
+Act_FEventOff() {
+    Sleep(150)
+    BlockInput("SendAndMouse")
+    Send("{t}")
+    Sleep(150)
+    Send("/feventoff " Cfg.Fam)
+}
+
+Act_CtpVeh(coords) {
+    for coord in coords {
+        ChatCmd("/ctp " coord "{Enter}")
+        ChatCmd("/veh taycan{Enter}")
+        Send("{L}")
+        Sleep(400)
+    }
+}
+
+Act_Strel() {
+    Act_CtpVeh(["1322.335 3166 40", "1323.645 3161.631 40", "1324.868 3156.753 40", "1326.279 3152.227 40"
+        , "1327.381 3147.303 40", "1328.679 3142.537 40", "1330.351 3137.679 40", "1331.435 3132.999 40"
+        , "1205.05 3132.86 40", "1206.50 3128.19 40", "1207.57 3123.31 40", "1208.80 3118.48 40"
+        , "1209.97 3113.53 40", "1211.49 3108.63 40", "1212.92 3103.74 40", "1214.29 3098.85 40"])
+}
+
+Act_AR() {
+    Act_CtpVeh(["335.964 34.881 90.306", "337.785 39.772 91.424", "339.524 45.718 92.720", "340.392 50.803 93.803"
+        , "342.119 56.149 94.946", "951.294 -1791.919 32.457", "950.615 -1800.514 32", "949.94 -1807.28 32"
+        , "949.23 -1814.99 32", "948.66 -1821.97 32", "-44.93 -1806.61 28", "-50.78 -1801.93 28"
+        , "-56.64 -1797.23 28", "-60.93 -1793.80 28", "-66.42 -1789.45 28", "669.27 655.70 130"
+        , "675.14 652.96 130", "682.27 649.95 130", "688.71 647.18 130", "694.22 644.80 130"
+        , "1302.87 1179.16 108", "1302.88 1172.43 108", "1302.92 1167.30 108", "1302.89 1161.93 108"
+        , "1302.92 1154.16 108", "957.28 -143.48 76", "962.19 -146.61 76", "967.20 -149.79 76"
+        , "972.12 -152.91 76", "977.03 -156.48 76", "976.30 -2470.87 30", "971.06 -2470.27 30"
+        , "965.27 -2469.61 30", "959.57 -2468.96 30", "953.97 -2468.37 30"])
+}
+
+TurnCamera(angle) {
+    dx := Round(angle * 6)
+    step := (dx > 0) ? 20 : -20
+    while Abs(dx) > Abs(step) {
+        DllCall("mouse_event", "UInt", 0x0001, "Int", step, "Int", 0, "UInt", 0, "UPtr", 0)
+        dx -= step
+        Sleep(15)
+    }
+    if dx != 0
+        DllCall("mouse_event", "UInt", 0x0001, "Int", dx, "Int", 0, "UInt", 0, "UPtr", 0)
+}
+
+Act_Derb() {
+    coords := ["3040 -4568.21 15", "3037.23 -4568.73 15", "3034.12 -4570.03 15", "3029.83 -4570.98 15"
+        , "3025.13 -4572.49 15", "3021.66 -4573.54 15", "3018.42 -4574.73 15", "3014.77 -4575.69 15"
+        , "3087.505 -4811.254 15", "3093.481 -4808.721 15", "3101.296 -4805.409 15", "3106.813 -4803.071 15"
+        , "3088.01 -4717.32 14.61", "3095.18 -4720.91 14.61", "3101.45 -4720.23 14.61", "3089.13 -4685.09 15.41"]
+    phantom := ["3087.505 -4811.254 15", "3093.481 -4808.721 15", "3101.296 -4805.409 15", "3106.813 -4803.071 15"]
+    tanker := ["3088.01 -4717.32 14.61", "3095.18 -4720.91 14.61", "3101.45 -4720.23 14.61", "3089.13 -4685.09 15.41"]
+    for coord in coords {
+        c := Trim(coord)
+        ChatCmd("/ctp " c "{Enter}")
+        LayoutRU()
+        Send("{T}")
+        Sleep(1000)
+        if InList(phantom, c) {
+            Send("/veh phantom2 67 67{Enter}")
+            Sleep(200)
+        } else if InList(tanker, c) {
+            Send("/veh tankercar{Enter}")
+            Sleep(200)
+        } else {
+            Send("/rveh matiz 135 135 4 4{Enter}")
+        }
+        if c = "3087.505 -4811.254 15" {
+            Sleep(300)
+            TurnCamera(-790)
+            SoundPlay("*64")
+        }
+        if c = "3088.01 -4717.32 14.61" {
+            Sleep(300)
+            TurnCamera(400)
+            SoundPlay("*64")
+        }
+        Sleep(400)
+    }
+    ChatCmd("/ctp 3032.748 -4703.704 15{Enter}")
+    LayoutRU()
+    Send("{T}")
+    Sleep(400)
+    Send("{T}")
+    Act_Vb()
+}
+
+Act_Vb() {
+    for coord in ["-268 -736 125", "-266.730 -731.052 125", "-293.955 -728.136 123"] {
+        ChatCmd("/ctp " coord "{Enter}", 400, 500)
+        LayoutRU()
+        Send("{T}")
+        Sleep(400)
+        if coord != "-293.955 -728.136 123"
+            Send("/veh bdivo 135 135{Enter}")
+        else
+            Send("/eventon{Enter}")
+        Sleep(400)
+    }
+}
+
+Act_SpecOff() {
+    BlockInput("SendAndMouse")
+    Send("{sc14}")
+    Sleep(150)
+    Send("/specoff{Enter}")
+    Sleep(300)
+    Send("{F5}")
+}
+
+Act_Issue() {
+    Issue.Toggle()
+}
+
+class Issue {
+    static running := false, sending := false, stopRequested := false
+    static hwnd := 0
+    static commands := [], done := 0, lastLine := 0, lastCommand := "", delay := 0
+    static timer := 0, hideTimer := 0, g := 0, title := 0, count := 0, bar := 0, last := 0
+
+    static Toggle() {
+        if this.running {
+            this.stopRequested := true
+            if !this.sending
+                this.Finish(true)
+            else
+                this.title.Text := "Остановка после текущей строки…"
+            return
+        }
+        this.commands := []
+        for line, command in Cfg.Commands {
+            command := Trim(command)
+            if command != ""
+                this.commands.Push({line: line, text: command})
+        }
+        if !this.commands.Length {
+            Toast("Нет сохранённых команд!")
+            return
+        }
+        this.delay := Settings.ReadIssueDelay()
+        if this.delay < 0
+            return
+        this.hwnd := Clicker.Active()
+        if !this.hwnd
+            this.hwnd := WinExist("ahk_exe GTA5.exe")
+        if !this.hwnd
+            this.hwnd := WinExist(Cfg.GameWin)
+        try {
+            if !this.hwnd
+                throw Error("Окно игры не найдено")
+            WinActivate("ahk_id " this.hwnd)
+            if !WinWaitActive("ahk_id " this.hwnd, , 1)
+                throw Error("Не удалось активировать игру")
+        } catch as e {
+            Toast(e.Message)
+            return
+        }
+        Cfg.IssueDelay := this.delay
+        IniWrite(this.delay, INI_FILE, "App", "IssueDelay")
+        this.done := 0, this.lastLine := 0, this.lastCommand := ""
+        this.stopRequested := false, this.running := true
+        if !this.timer
+            this.timer := () => Issue.Next()
+        this.Show()
+        this.Update()
+        SetTimer(this.timer, -100)
+    }
+
+    static CheckActive() {
+        if this.running && WinActive("ahk_id " this.hwnd)
+            return true
+        if this.running {
+            this.stopRequested := true
+            this.Finish(true)
+        }
+        return false
+    }
+
+    static Next() {
+        if !this.CheckActive()
+            return
+        this.sending := true
+        try {
+            item := this.commands[this.done + 1]
+            LayoutRU()
+            if !this.CheckActive()
+                return
+            Send("{T}")
+            Sleep(250)
+            if !this.CheckActive()
+                return
+            LayoutRU()
+            if !this.CheckActive()
+                return
+            Send(item.text "+`n")
+            Sleep(200)
+            if !this.CheckActive()
+                return
+            Send("{Enter}")
+            this.done++, this.lastLine := item.line, this.lastCommand := item.text
+        } catch {
+            this.Finish(true)
+            Toast("Выдача остановлена: ошибка отправки")
+            return
+        } finally {
+            this.sending := false
+        }
+        this.Update()
+        if this.stopRequested || this.done = this.commands.Length
+            this.Finish(this.stopRequested)
+        else
+            SetTimer(this.timer, -Max(1, this.delay))
+    }
+
+    static Finish(stopped) {
+        SetTimer(this.timer, 0)
+        this.running := false
+        this.title.Text := stopped ? "Выдача остановлена" : "Выдача завершена"
+        this.Update()
+        if !this.hideTimer
+            this.hideTimer := () => Issue.Hide()
+        SetTimer(this.hideTimer, -15000)
+    }
+
+    static Show() {
+        if !this.g {
+            g := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20 +E0x80000")
+            g.BackColor := UI.HEAD
+            g.MarginX := 0, g.MarginY := 0
+            UI.Font_(g, "s11 bold", Th.s.hi)
+            this.title := g.Add("Text", "x16 y10 w548 h25 +0x200 Background" UI.HEAD)
+            UI.Font_(g, "s10 norm", Th.s.txt2)
+            this.count := g.Add("Text", "x16 y36 w548 h22 +0x200 Background" UI.HEAD)
+            this.bar := g.Add("Progress", "x16 y65 w548 h12 Range0-1000 c" UI.ACC " Background" UI.FIELD, 0)
+            this.last := g.Add("Text", "x16 y86 w548 h24 +0x200 Background" UI.HEAD)
+            this.g := g
+            UI.Alpha(g, 238)
+            UI.Frame(g)
+        }
+        if this.hideTimer
+            SetTimer(this.hideTimer, 0)
+        this.title.Text := "Выполняется выдача - повторное нажатие остановит ее"
+        this.g.Show("NoActivate x" ((A_ScreenWidth - 580) // 2) " y16 w580 h118")
+    }
+
+    static Update() {
+        total := this.commands.Length
+        this.count.Text := "Выполнено: " this.done "    Осталось: " (total - this.done)
+        this.bar.Value := Round(1000 * this.done / total)
+        this.last.Text := this.lastLine
+            ? "Последняя: строка: №" this.lastLine " " SubStr(this.lastCommand, 1, 48) (StrLen(this.lastCommand) > 48 ? "…" : "")
+            : "Последняя: ещё нет выполненных строк"
+    }
+
+    static Hide() {
+        if !this.running && this.g
+            this.g.Hide()
+    }
+}
+
+/* FastRep temporarily disabled (F10 / Alt+9).
+class FastRep {
+    static on := false, fn := 0, waiting := false
+    static mode := 0, AutoDelay := 10
+    static LongMsg := "Приветствую, ответ в обращении займет чуть больше времени чем обычно."
+
+    static CheckX := 332, CheckY0 := 220, CheckStep := 147
+    static ClickX := 680, ClickY0 := 230, ClickStep := 134
+    static FieldX := 1234, FieldY := 1032
+    static FieldReadyX := 1500, FieldReadyY := 1032, FieldReadyCol := 0x111111, ReadyMax := 1500
+    static ArrowPts := [[1875, 1035], [1878, 1035], [1881, 1035]]
+    static Tries := 4
+    static Cards := 7
+    static ClickGap := 2
+    static Main := 0x222222
+    static MainTol := 1
+    static Taken := 0xB3264E
+    static Green := 0x156C15
+    static WaitMax := 8000
+    static waitSince := 0
+    static Loose := true
+    static LooseTol := 6
+    static IconPts := [[675, 549], [735, 549], [675, 621], [735, 621]]
+    static hold := Map()
+
+    static Probe := [[6, 0], [0, 10], [6, 10], [0, 20]]
+
+    static fast := false, hdc := 0, hwnd := 0, ox := 0, oy := 0
+    static useSnap := false, sdc := 0, sbm := 0, sold := 0, sbits := 0, sw := 0, sh := 0
+
+    static InitPx(hwnd) {
+        this.fast := false
+        this.FreeSnap()
+        try {
+            this.hwnd := hwnd
+            this.hdc := DllCall("GetDC", "Ptr", 0, "Ptr")
+            if !this.hdc || !this.hwnd
+                return
+            WinGetPos(&x, &y, , , this.hwnd)
+            this.ox := x, this.oy := y
+            ok := 0
+            for p in [[this.CheckX, this.CheckY0], [this.CheckX, this.CheckY0 + this.CheckStep * 3], [this.ClickX, this.ClickY0]] {
+                if this.PxFast(p[1], p[2]) = Integer(PixelGetColor(p[1], p[2]))
+                    ok++
+            }
+            this.fast := ok >= 2
+            if this.fast
+                this.InitSnap()
+        }
+    }
+
+    static InitSnap() {
+        mx := 0, my := 0
+        for p in this.Probe {
+            mx := Max(mx, p[1])
+            my := Max(my, p[2])
+        }
+        w := mx + 1
+        h := this.CheckStep * (this.Cards - 1) + my + 1
+        sdc := DllCall("CreateCompatibleDC", "Ptr", this.hdc, "Ptr")
+        if !sdc
+            return
+        bi := Buffer(40, 0)
+        NumPut("UInt", 40, bi, 0)
+        NumPut("Int", w, bi, 4)
+        NumPut("Int", -h, bi, 8)
+        NumPut("UShort", 1, bi, 12)
+        NumPut("UShort", 32, bi, 14)
+        bits := 0
+        hbm := DllCall("CreateDIBSection", "Ptr", sdc, "Ptr", bi, "UInt", 0, "Ptr*", &bits, "Ptr", 0, "UInt", 0, "Ptr")
+        if !hbm || !bits {
+            DllCall("DeleteDC", "Ptr", sdc)
+            return
+        }
+        this.sold := DllCall("SelectObject", "Ptr", sdc, "Ptr", hbm, "Ptr")
+        this.sdc := sdc, this.sbm := hbm, this.sbits := bits, this.sw := w, this.sh := h
+        try {
+            this.Snap()
+            ok := 0
+            for k in [0, 3] {
+                if this.SnapPx(0, this.CheckStep * k) = Integer(PixelGetColor(this.CheckX, this.CheckY0 + this.CheckStep * k))
+                    ok++
+            }
+            if ok < 2 {
+                this.FreeSnap()
+                return
+            }
+            t0 := 0, t1 := 0, t2 := 0
+            DllCall("QueryPerformanceCounter", "Int64*", &t0)
+            loop 15
+                this.Snap()
+            DllCall("QueryPerformanceCounter", "Int64*", &t1)
+            loop 15 {
+                loop this.Cards
+                    this.PxFast(this.CheckX, this.CheckY0 + this.CheckStep * (A_Index - 1))
+            }
+            DllCall("QueryPerformanceCounter", "Int64*", &t2)
+            if t1 - t0 <= t2 - t1
+                this.useSnap := true
+            else
+                this.FreeSnap()
+        } catch
+            this.FreeSnap()
+    }
+
+    static FreeSnap() {
+        this.useSnap := false
+        this.sbits := 0
+        if this.sdc {
+            if this.sold
+                DllCall("SelectObject", "Ptr", this.sdc, "Ptr", this.sold)
+            if this.sbm
+                DllCall("DeleteObject", "Ptr", this.sbm)
+            DllCall("DeleteDC", "Ptr", this.sdc)
+        }
+        this.sdc := 0, this.sbm := 0, this.sold := 0
+    }
+
+    static Snap() {
+        if !this.sdc
+            throw Error("snap")
+        if !DllCall("gdi32\BitBlt", "Ptr", this.sdc, "Int", 0, "Int", 0, "Int", this.sw, "Int", this.sh, "Ptr", this.hdc, "Int", this.CheckX + this.ox, "Int", this.CheckY0 + this.oy, "UInt", 0x00CC0020, "Int")
+            throw Error("snap")
+    }
+
+    static SnapPx(dx, dy) {
+        if !this.sbits
+            throw Error("px")
+        return NumGet(this.sbits, (dy * this.sw + dx) * 4, "UInt") & 0xFFFFFF
+    }
+
+    static Col(k, dx, dy) {
+        if this.useSnap
+            return this.SnapPx(dx, this.CheckStep * k + dy)
+        return this.Px(this.CheckX + dx, this.CheckY0 + this.CheckStep * k + dy)
+    }
+
+    static PxFast(x, y) {
+        v := DllCall("gdi32\GetPixel", "Ptr", this.hdc, "Int", x + this.ox, "Int", y + this.oy, "UInt")
+        if v = 0xFFFFFFFF
+            throw Error("px")
+        return ((v & 0xFF) << 16) | (v & 0xFF00) | ((v >> 16) & 0xFF)
+    }
+
+    static Px(x, y) {
+        return this.fast ? this.PxFast(x, y) : Integer(PixelGetColor(x, y))
+    }
+
+    static ToggleLong() {
+        KeyWait("Alt", "T1")
+        KeyWait("9", "T1")
+        this.Toggle(1)
+    }
+
+    static Toggle(mode := 0) {
+        if !this.fn
+            this.fn := () => FastRep.Cycle()
+        if this.on {
+            if mode = 1 && this.mode = 0 {
+                this.mode := 1
+                Overlay.SetActive(true)
+                Toast("Автоответ: долгий ответ")
+                return
+            }
+            this.Stop()
+            return
+        }
+        hwnd := Clicker.Active()
+        if !hwnd {
+            Toast("Сначала активируйте окно GTA5")
+            return
+        }
+        this.mode := mode
+        this.on := true
+        this.waiting := false
+        this.hold.Clear()
+        this.InitPx(hwnd)
+        if !this.CheckActive()
+            return
+        DllCall("winmm\timeBeginPeriod", "UInt", 1)
+        ProcessSetPriority("H")
+        Overlay.SetActive(true)
+        SetTimer(this.fn, -1)
+    }
+
+    static CheckActive() {
+        if this.on && WinActive("ahk_id " this.hwnd)
+            return true
+        this.Stop()
+        return false
+    }
+
+    static Stop() {
+        if !this.on
+            return
+        this.on := false
+        this.waiting := false
+        this.hold.Clear()
+        SetTimer(this.fn, 0)
+        DllCall("winmm\timeEndPeriod", "UInt", 1)
+        ProcessSetPriority("A")
+        this.FreeSnap()
+        if this.hdc {
+            DllCall("ReleaseDC", "Ptr", 0, "Ptr", this.hdc)
+            this.hdc := 0
+        }
+        this.fast := false
+        Overlay.SetActive(false)
+    }
+
+    static Cycle() {
+        n := 0
+        wasWait := false
+        while this.on {
+            if !this.CheckActive()
+                return
+            if this.waiting {
+                wasWait := true
+                if A_TickCount - this.waitSince > this.WaitMax {
+                    this.waiting := false
+                    continue
+                }
+                Sleep(15)
+                continue
+            }
+            if wasWait {
+                wasWait := false
+                n := 0
+            }
+            if Mod(n++, 8) = 0 {
+                if this.fast {
+                    try {
+                        WinGetPos(&x, &y, , , this.hwnd)
+                        this.ox := x, this.oy := y
+                    }
+                }
+                try {
+                    if this.Px(1130, 1013) = 0x181818 {
+                        this.Stop()
+                        return
+                    }
+                }
+            }
+            try this.Pass()
+            Sleep(1)
+        }
+    }
+
+    static Pass() {
+        if this.useSnap
+            this.Snap()
+        cols := []
+        base := 0
+        loop this.Cards {
+            try c := this.Col(A_Index - 1, 0, 0)
+            catch
+                c := -1
+            cols.Push(c)
+            if c != -1 && FastRep.IsTaken(c)
+                base++
+        }
+        loop this.Cards {
+            k := A_Index - 1
+            c := cols[A_Index]
+            if c = -1
+                continue
+            if this.hold.Has(k) {
+                if A_TickCount < this.hold[k] + 1200 && (A_TickCount < this.hold[k] || FastRep.Near(c, this.Main, this.MainTol + 6))
+                    continue
+                this.hold.Delete(k)
+            }
+            if FastRep.IsSkip(c)
+                continue
+            if this.Loose && k = 0 && FastRep.Near(c, this.Main, this.LooseTol) && !FastRep.EmptyIcon() {
+                FastRep.Grab(k, base)
+                return
+            }
+            if !FastRep.Near(c, this.Main, this.MainTol)
+                continue
+            if FastRep.Probes(k) {
+                FastRep.Grab(k, base)
+                return
+            }
+        }
+    }
+
+    static EmptyIcon() {
+        n := 0
+        for p in this.IconPts {
+            try c := this.Px(p[1], p[2])
+            catch
+                return true
+            r := (c >> 16) & 0xFF, g := (c >> 8) & 0xFF, b := c & 0xFF
+            lo := Min(r, g, b), hi := Max(r, g, b)
+            if lo >= 90 && hi <= 190 && hi - lo <= 14
+                n++
+        }
+        return n >= 3
+    }
+
+    static Probes(k) {
+        for p in this.Probe {
+            try c := this.Col(k, p[1], p[2])
+            catch
+                return false
+            if !FastRep.Near(c, this.Main, this.MainTol)
+                return false
+        }
+        return true
+    }
+
+    static CountTaken() {
+        n := 0
+        if this.useSnap {
+            try this.Snap()
+            catch
+                return 0
+        }
+        loop this.Cards {
+            try c := this.Col(A_Index - 1, 0, 0)
+            catch
+                continue
+            if FastRep.IsTaken(c)
+                n++
+        }
+        return n
+    }
+
+    static Grab(k, base) {
+        cy := this.CheckY0 + this.CheckStep * k
+        mx := this.ClickX
+        my := this.ClickY0 + this.ClickStep * k
+        clicked := 0
+        c := this.Main
+        loop {
+            if !this.CheckActive()
+                return
+            MouseClick("left", mx, my, 1, 0)
+            clicked++
+            Sleep(this.ClickGap)
+            try c := this.Px(this.CheckX, cy)
+            catch
+                return
+            if FastRep.IsTaken(c) {
+                this.GoToField()
+                return
+            }
+            if FastRep.Near(c, this.Main, this.MainTol + 6) {
+                if clicked >= 80 {
+                    this.hold[k] := A_TickCount + 400
+                    return
+                }
+                continue
+            }
+            end := A_TickCount + 300
+            while A_TickCount < end {
+                if !this.CheckActive()
+                    return
+                if FastRep.CountTaken() > base {
+                    this.GoToField()
+                    return
+                }
+                try c := this.Px(this.CheckX, cy)
+                if FastRep.IsTaken(c) {
+                    this.GoToField()
+                    return
+                }
+                if FastRep.Near(c, this.Main, this.MainTol + 6)
+                    break
+                Sleep(3)
+            }
+            if A_TickCount >= end {
+                this.hold[k] := A_TickCount + 300
+                return
+            }
+        }
+    }
+
+    static IsSkip(c) {
+        return FastRep.IsTaken(c) || FastRep.IsYellow(c) || FastRep.Near(c, this.Green)
+    }
+
+    static IsTaken(c) {
+        r := (c >> 16) & 0xFF, g := (c >> 8) & 0xFF, b := c & 0xFF
+        return FastRep.Near(c, this.Taken) || FastRep.Near(c, 0xE31C59)
+            || (r > g + 40 && r > b + 40)
+    }
+
+    static IsYellow(c) {
+        r := (c >> 16) & 0xFF, g := (c >> 8) & 0xFF, b := c & 0xFF
+        return r >= 150 && g >= 120 && b < Min(r, g) - 60 && Abs(r - g) <= 90
+    }
+
+    static Near(c, ref, tol := 8) {
+        return Abs(((c >> 16) & 0xFF) - ((ref >> 16) & 0xFF)) <= tol
+            && Abs(((c >> 8) & 0xFF) - ((ref >> 8) & 0xFF)) <= tol
+            && Abs((c & 0xFF) - (ref & 0xFF)) <= tol
+    }
+
+    static FieldReady() {
+        try {
+            c := this.Px(this.FieldReadyX, this.FieldReadyY)
+        } catch
+            return false
+        r := (c >> 16) & 0xFF, g := (c >> 8) & 0xFF, b := c & 0xFF
+        return r >= 0x0E && r <= 0x1E && Abs(r - g) <= 2 && Abs(g - b) <= 2
+    }
+
+    static HasText() {
+        for p in this.ArrowPts {
+            try c := this.Px(p[1], p[2])
+            catch
+                continue
+            r := (c >> 16) & 0xFF, g := (c >> 8) & 0xFF, b := c & 0xFF
+            if r >= 0x50 && Abs(r - g) <= 14 && Abs(r - b) <= 14
+                return true
+        }
+        return false
+    }
+
+    static WaitField(ms) {
+        end := A_TickCount + ms
+        while A_TickCount < end {
+            if !this.CheckActive()
+                return false
+            if this.FieldReady() {
+                Sleep(15)
+                if this.CheckActive() && this.FieldReady()
+                    return true
+            }
+            Sleep(2)
+        }
+        return false
+    }
+
+    static GoToField() {
+        if !this.CheckActive()
+            return
+        this.waitSince := A_TickCount
+        this.waiting := true
+        MouseMove(this.FieldX, this.FieldY, 0)
+        if !this.WaitField(this.ReadyMax)
+            return
+        this.waitSince := A_TickCount
+        if !this.CheckActive()
+            return
+        if this.mode = 1 {
+            this.SendLong()
+            return
+        }
+        MouseClick("left", this.FieldX, this.FieldY, 1, 0)
+    }
+
+    static SendLong() {
+        msg := Fill(this.LongMsg)
+        ok := false
+        loop this.Tries {
+            if !this.CheckActive()
+                return
+            if A_Index > 1 && !this.WaitField(1500)
+                return
+            if !this.CheckActive()
+                return
+            MouseClick("left", this.FieldX, this.FieldY, 1, 0)
+            Sleep(this.AutoDelay)
+            if !this.CheckActive()
+                return
+            if A_Index > 1 {
+                SendInput("^a{Backspace}")
+                Sleep(30)
+            }
+            LayoutRU()
+            if !this.CheckActive()
+                return
+            SendInput("{Text}" msg)
+            t := A_TickCount + 400
+            while A_TickCount < t && !this.HasText() {
+                if !this.CheckActive()
+                    return
+                Sleep(1)
+            }
+            if this.HasText() {
+                ok := true
+                break
+            }
+        }
+        if !ok {
+            Toast("Автоответ: не удалось вписать текст")
+            return
+        }
+        loop 3 {
+            if !this.CheckActive()
+                return
+            SendInput("{Enter}")
+            t := A_TickCount + 450
+            while A_TickCount < t && this.HasText() {
+                if !this.CheckActive()
+                    return
+                Sleep(5)
+            }
+            if !this.CheckActive()
+                return
+            if !this.HasText()
+                break
+        }
+        if this.HasText() {
+            this.Stop()
+            Toast("Автоответ: не удалось отправить текст")
+            return
+        }
+        Counter.Add(1)
+        this.waiting := false
+    }
+}
+*/
+
+RunEvent(lines) {
+    SetKeyDelay(5, 5)
+    LayoutEN()
+    for i, line in lines {
+        Send(line)
+        if i < lines.Length
+            Sleep(300)
+    }
+}
+
+EventDefs() {
+    static list := ""
+    if list
+        return list
+    o := "/o Уважаемые игроки, сейчас будет проведено мероприятие под названием `"{}`", призовой фонд которого составляет 50.000$. Если вы хотите принять в нем участие, введите команду /event."
+    list := [
+        {trig: ".прятки", title: "Прятки", lines: ["/tp id+`n", "/eventon+`n"
+            , "/gw id weapon_heavysniper_mk2 9999+`n", "/gw id weapon_heavysniper_mk2 9999+`n", "/gw id weapon_heavysniper_mk2 9999+`n"
+            , Format(o, "Прятки") "{!}+`n", "/eventoff"]},
+        {trig: ".дерби", title: "Дерби", lines: ["/tp id+`n", "/eventon+`n", "/veh matiz (30)+`n", "/veh phantom2 (5)+`n"
+            , "/gw id weapon_rpg 9999+`n", Format(o, "Дерби") "{!}+`n", "/eventoff"]},
+        {trig: ".вышибалы", title: "Вышибалы", lines: ["/tp id+`n", "/eventon+`n", "/veh bdivo 3+`n"
+            , "/gw id weapon_rpg 9999+`n", Format(o, "Вышибалы") "{!}+`n", "/eventoff"]},
+        {trig: ".анекдоты", title: "Анекдоты", lines: ["/tp id+`n", "/eventon+`n"
+            , "/gw id weapon_heavysniper_mk2 99999+`n", "/gw id weapon_heavysniper_mk2 99999+`n"
+            , Format(o, "Конкурс анекдотов") "+`n", "/eventoff"]},
+        {trig: ".экстрасенсы", title: "Экстрасенсы", lines: ["/tp id+`n", "/eventon+`n"
+            , "/gw id weapon_firework 9999+`n", "/gw id weapon_firework 9999+`n"
+            , "/veh vaz2109+`n", "/veh tr3+`n", "/veh speedo2+`n", "/veh dominator6+`n", "/veh ztype+`n"
+            , Format(o, "Битва Экстрасенсов") "+`n", "/eventoff"]}
+    ]
+    return list
+}
+
+URL_CLOTHES := "https://wiki.majestic-rp.ru/ru/clothes/male?filters=stateAllowed"
+
+
+ConvLayout(str) {
+    static en := "qwertyuiop[]asdfghjkl;'zxcvbnm,./``QWERTYUIOP{}ASDFGHJKL:`"ZXCVBNM<>?~"
+    static ru := "йцукенгшщзхъфывапролджэячсмитьбю.ёЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮ,Ё"
+    lat := 0, cyr := 0
+    for ch in StrSplit(str) {
+        if RegExMatch(ch, "[A-Za-z]")
+            lat++
+        else if RegExMatch(ch, "[А-Яа-яЁё]")
+            cyr++
+    }
+    from := (cyr > lat) ? ru : en
+    to := (cyr > lat) ? en : ru
+    out := ""
+    for ch in StrSplit(str) {
+        p := InStr(from, ch, true)
+        out .= p ? SubStr(to, p, 1) : ch
+    }
+    return out
+}
+
+Plural(n, a, b, c) {
+    m := Mod(n, 100)
+    if m >= 11 && m <= 14
+        return c
+    r := Mod(n, 10)
+    if r = 1
+        return a
+    return (r >= 2 && r <= 4) ? b : c
+}
+
+TrgRank(it, terms) {
+    best := 9
+    tr := it.trig
+    st := RegExReplace(tr, "^[^\p{L}\p{N}]+")
+    for t in terms {
+        if tr = t
+            r := 0
+        else if st = t
+            r := 1
+        else if InStr(tr, t) = 1
+            r := 2
+        else if InStr(st, t) = 1
+            r := 3
+        else if InStr(tr, t)
+            r := 4
+        else if InStr(it.txt, t)
+            r := 5
+        else if InStr(it.cat, t)
+            r := 6
+        else
+            r := 9
+        if r < best
+            best := r
+    }
+    return best
+}
+
+TrgRankSort(pool, terms) {
+    if terms.Length = 0 || pool.Length < 2
+        return pool
+    keys := ""
+    for i, it in pool
+        keys .= Format("{:02d}{:03d}{:05d}", TrgRank(it, terms), Min(StrLen(it.trig), 999), i) "`n"
+    keys := Sort(RTrim(keys, "`n"))
+    out := []
+    for k in StrSplit(keys, "`n")
+        out.Push(pool[Integer(SubStr(k, 6))])
+    return out
+}
+
+class TrgStore {
+    static All := [], Mods := Map(), Customs := [], n := 0, hold := false, ready := false, active := Map()
+
+    static Path() => DATA_DIR "\triggers.txt"
+
+    static Esc(s) {
+        s := StrReplace(s, "\", "\\")
+        s := StrReplace(s, "`t", "\t")
+        s := StrReplace(s, "`r", "")
+        return StrReplace(s, "`n", "\n")
+    }
+
+    static Unesc(s) {
+        out := ""
+        i := 1
+        len := StrLen(s)
+        while i <= len {
+            ch := SubStr(s, i, 1)
+            if ch = "\" && i < len {
+                nx := SubStr(s, i + 1, 1)
+                out .= (nx = "t") ? "`t" : (nx = "n") ? "`n" : nx
+                i += 2
+            } else {
+                out .= ch
+                i += 1
+            }
+        }
+        return out
+    }
+
+    static Load() {
+        this.Mods := Map()
+        this.Customs := []
+        if !FileExist(this.Path())
+            return
+        try {
+            txt := FileRead(this.Path(), "UTF-8")
+        } catch {
+            return
+        }
+        for line in StrSplit(txt, "`n", "`r") {
+            if line = ""
+                continue
+            p := StrSplit(line, "`t")
+            if p[1] = "C" && p.Length >= 4
+                this.Customs.Push({cat: this.Unesc(p[2]), trig: this.Unesc(p[3]), txt: this.Unesc(p[4]), female: p.Length >= 5 ? this.Unesc(p[5]) : ""})
+            else if p[1] = "M" && p.Length >= 7
+                this.Mods[this.Unesc(p[2]) "|" this.Unesc(p[3])] := {cat: this.Unesc(p[4]), trig: this.Unesc(p[5]), txt: this.Unesc(p[6]), off: (p[7] = "1"), female: p.Length >= 8 ? this.Unesc(p[8]) : ""}
+        }
+    }
+
+    static Save() {
+        if this.hold
+            return true
+        out := ""
+        for it in this.All {
+            if it.custom
+                out .= Format("C`t{}`t{}`t{}`t{}`n", this.Esc(it.cat), this.Esc(it.trig), this.Esc(it.txt), this.Esc(it.female))
+            else if it.edited || it.off || it.female != "" {
+                flag := it.off ? "1" : "0"
+                out .= Format("M`t{}`t{}`t{}`t{}`t{}`t{}`t{}`n", this.Esc(it.o.cat), this.Esc(it.o.trig)
+                    , this.Esc(it.cat), this.Esc(it.trig), this.Esc((it.fn && !it.live) ? "" : it.txt), flag, this.Esc(it.female))
+            }
+        }
+        try {
+            if out = "" {
+                if FileExist(this.Path())
+                    FileDelete(this.Path())
+                return true
+            }
+            DirCreate(DATA_DIR)
+            WriteTextFile(this.Path(), out, "UTF-8-RAW")
+            return true
+        } catch {
+            Toast("Не удалось сохранить триггеры")
+            return false
+        }
+    }
+
+    static Sync() {
+        if !this.ready || this.hold
+            return
+        HotIf(NotOurs)
+        for trig in this.active
+            try Hotstring(":?:" trig, , "Off")
+        this.active := Map()
+        used := Map()
+        for it in this.All {
+            if it.off
+                continue
+            try Hotstring(":?:" it.trig, it.fn ? it.fn : GenderReply(it), "On")
+            used[StrLower(it.trig)] := true
+            this.active[it.trig] := true
+        }
+        for it in this.All {
+            if it.off || it.alt = "" || used.Has(StrLower(it.alt))
+                continue
+            try Hotstring(":?:" it.alt, it.fn ? it.fn : GenderReply(it), "On")
+            used[StrLower(it.alt)] := true
+            this.active[it.alt] := true
+        }
+        HotIf()
+    }
+
+    static Changed(it) => (it.cat !== it.o.cat) || (it.trig !== it.o.trig) || ((!it.fn || it.live) && it.txt !== it.o.txt)
+
+    static Make(cat, trig, txt, fn, custom) {
+        this.n += 1
+        return {cat: cat, trig: trig, alt: ConvLayout(trig), txt: txt, female: "", fn: fn, custom: custom, edited: false, off: false, live: false
+            , idx: 0, uid: this.n, o: {cat: cat, trig: trig, txt: txt}}
+    }
+
+    static AddBuilt(cat, trig, txt, fn := 0, live := false) {
+        it := this.Make(cat, trig, txt, fn, false)
+        it.live := live
+        k := cat "|" trig
+        if this.Mods.Has(k) {
+            m := this.Mods[k]
+            if m.trig != "" && (fn || m.txt != "") {
+                it.cat := m.cat
+                it.trig := m.trig
+                it.alt := ConvLayout(it.trig)
+                it.off := m.off
+                if (!fn || live) && m.txt != ""
+                    it.txt := m.txt
+                it.female := m.female
+                it.edited := this.Changed(it)
+            }
+        }
+        this.All.Push(it)
+        if !it.off {
+            HS_LIST.Push(it)
+            it.idx := HS_LIST.Length
+        }
+        return it
+    }
+
+    static NewCustom(cat, trig, txt, female := "") {
+        it := this.Make(cat, trig, txt, 0, true)
+        it.female := female
+        this.All.Push(it)
+        HS_LIST.Push(it)
+        it.idx := HS_LIST.Length
+        this.Sync()
+        return it
+    }
+
+    static AddCustoms() {
+        for r in this.Customs
+            this.NewCustom(r.cat, r.trig, r.txt, r.female)
+        this.Customs := []
+    }
+
+    static Reindex() {
+        if this.hold
+            return
+        HS_LIST.Length := 0
+        for it in this.All {
+            if it.off {
+                it.idx := 0
+                continue
+            }
+            HS_LIST.Push(it)
+            it.idx := HS_LIST.Length
+        }
+        this.Sync()
+    }
+
+    static Cats() {
+        out := []
+        seen := Map()
+        for it in this.All {
+            if !seen.Has(it.cat) {
+                seen[it.cat] := true
+                out.Push(it.cat)
+            }
+        }
+        if !seen.Has("Свои")
+            out.Push("Свои")
+        return out
+    }
+
+    static Find(trig, exceptUid := 0) {
+        lt := StrLower(trig)
+        alt := StrLower(ConvLayout(trig))
+        for it in this.All {
+            if it.off || it.uid = exceptUid
+                continue
+            if StrLower(it.trig) = lt || StrLower(it.alt) = lt
+                || (alt != "" && (StrLower(it.trig) = alt || StrLower(it.alt) = alt))
+                return it
+        }
+        return 0
+    }
+
+    static MoveFav(oldKey, it) {
+        nk := it.cat "|" it.trig
+        if oldKey !== nk && Cfg.Favs.Has(oldKey) {
+            Cfg.Favs.Delete(oldKey)
+            Cfg.Favs[nk] := true
+            Cfg.SaveFavs()
+        }
+    }
+
+    static Apply(it, cat, trig, txt, female := "") {
+        oldKey := it.cat "|" it.trig
+        it.cat := cat
+        it.trig := trig
+        it.alt := ConvLayout(trig)
+        if !it.fn || it.live
+            it.txt := txt
+        it.female := female
+        it.edited := it.custom ? false : this.Changed(it)
+        this.MoveFav(oldKey, it)
+        this.Reindex()
+        this.Save()
+    }
+
+    static SetOff(it, off) {
+        if !off && !this.hold && this.Find(it.trig, it.uid) {
+            Toast("Триггер уже занят")
+            return false
+        }
+        it.off := off ? true : false
+        this.Reindex()
+        this.Save()
+        return true
+    }
+
+    static Reset(it) {
+        if this.Find(it.o.trig, it.uid) {
+            Toast("Триггер уже занят")
+            return false
+        }
+        oldKey := it.cat "|" it.trig
+        it.cat := it.o.cat
+        it.trig := it.o.trig
+        it.alt := ConvLayout(it.trig)
+        if !it.fn || it.live
+            it.txt := it.o.txt
+        it.female := ""
+        it.edited := false
+        it.off := false
+        this.MoveFav(oldKey, it)
+        this.Reindex()
+        this.Save()
+        return true
+    }
+
+    static Remove(it) {
+        for i, x in this.All {
+            if x.uid = it.uid {
+                this.All.RemoveAt(i)
+                break
+            }
+        }
+        key := it.cat "|" it.trig
+        if Cfg.Favs.Has(key) {
+            Cfg.Favs.Delete(key)
+            Cfg.SaveFavs()
+        }
+        this.Reindex()
+        this.Save()
+    }
+
+    static AddNew(cat, trig, txt, female := "") {
+        it := this.NewCustom(cat, trig, txt, female)
+        this.Save()
+        return it
+    }
+}
+
+HS_LIST := []
+TrgStore.Load()
+
+GenderReply(it) => (Cfg.Gender = 2) ? (it.female != "" ? it.female : GenderDraft(it.txt, 2)) : it.txt
+
+GenderDraft(text, target) {
+    static words := [["вынужден", "вынуждена"], ["согласен", "согласна"], ["готов", "готова"]
+        , ["я выдал", "я выдала"], ["предупредил", "предупредила"], ["понял", "поняла"]
+        , ["видел", "видела"], ["слышал", "слышала"], ["увидел", "увидела"], ["ответил", "ответила"]
+        , ["проверил", "проверила"], ["сделал", "сделала"], ["рассмотрел", "рассмотрела"]
+        , ["передал", "передала"], ["написал", "написала"]
+        , ["сказал", "сказала"], ["решил", "решила"], ["закрыл", "закрыла"]
+        , ["отправил", "отправила"], ["посмотрел", "посмотрела"]]
+    for pair in words {
+        from := pair[target = 2 ? 1 : 2], to := pair[target]
+        text := RegExReplace(text, "(?<![А-Яа-яЁё])" from "(?![А-Яа-яЁё])", to)
+        text := RegExReplace(text, "(?<![А-Яа-яЁё])" StrUpper(SubStr(from, 1, 1)) SubStr(from, 2) "(?![А-Яа-яЁё])"
+            , StrUpper(SubStr(to, 1, 1)) SubStr(to, 2))
+    }
+    if target = 2 {
+        text := RegExReplace(text, "([Яя]\s+(?:не\s+)?[А-Яа-яЁё]{3,}л)ся(?![А-Яа-яЁё])", "$1ась")
+        text := RegExReplace(text, "([Яя]\s+(?:не\s+)?[А-Яа-яЁё]{3,}л)(?![А-Яа-яЁё])", "$1а")
+        text := RegExReplace(text, "^Наказал\.", "Наказала.")
+    } else {
+        text := RegExReplace(text, "([Яя]\s+(?:не\s+)?[А-Яа-яЁё]{3,}л)ась(?![А-Яа-яЁё])", "$1ся")
+        text := RegExReplace(text, "([Яя]\s+(?:не\s+)?[А-Яа-яЁё]{3,}л)а(?![А-Яа-яЁё])", "$1")
+        text := RegExReplace(text, "^Наказала\.", "Наказал.")
+    }
+    return text
+}
+
+
+NotOurs(*) => !WinActive("ahk_pid " DllCall("GetCurrentProcessId"))
+
+
+HS(cat, trig, text) {
+    TrgStore.AddBuilt(cat, trig, text, 0)
+}
+
+HSF(cat, trig, desc, fn) {
+    TrgStore.AddBuilt(cat, trig, desc, fn)
+}
+
+
+Fill(text) {
+    text := StrReplace(text, "%dis%", Cfg.Dis)
+    text := StrReplace(text, "%gadis%", Cfg.DisGA)
+    text := StrReplace(text, "%zgadis%", Cfg.DisZGA)
+    text := StrReplace(text, "%gender%", Cfg.Suffix)
+    text := StrReplace(text, "%Dimension%", Cfg.Dimension)
+    return text
+}
+
+SayEN(text, *) {
+    LayoutEN()
+    SendInput("{Text}" Fill(text))
+}
+
+SayRU(text, *) {
+    LayoutRU()
+    SendInput("{Text}" Fill(text))
+}
+
+HSL(cat, trig, text, fn) {
+    h := {it: 0}
+    h.it := TrgStore.AddBuilt(cat, trig, text, (*) => fn(GenderReply(h.it)), true)
+}
+
+DiscordReplies() {
+    for r in [
+        [[".дс"], "Предоставьте видео доказательство мне в личные сообщения дискорда:  %dis% ."],
+        [[".дс2"], "Предоставьте видеодоказательство любому администратору в личные сообщения дискорда."],
+        [[".га"], "Обратитесь в личные сообщения дискорда к главному администратору: %gadis% ."],
+        [[".зга"], "Обратитесь в личные сообщения дискорда к заместителю главного администратора: %zgadis% ."],
+        [[".адз"], "Данный администратор сейчас занят другим делом или отошел от компьютера на короткое время, напишите ему в личные сообщения в дискорде."],
+        [[".адс"], "Данный администратор сейчас отсутствует на сервере, напишите ему в личные сообщения в дискорде."],
+        [[".дсс"], "Обратитесь ко мне в личные сообщения дискорда: %dis%."]
+    ] {
+        for trig in r[1]
+            HSL("Дискорд", trig, r[2], SayEN)
+    }
+}
+
+GenderReplies() {
+    for r in [
+        [[".н"], "Выдал%gender% наказание игроку."],
+        [[".пред"], "Прудепредил%gender% Игрока о нарушении."],
+    ] {
+        for trig in r[1]
+            HSL("Пол", trig, r[2], SayRU)
+    }
+}
+
+Reply_Hello(msg := "Приветствую, иду, ожидайте.") {
+    LayoutRU()
+    SendInput("{Text}" Fill(msg))
+    SendInput("{Enter}")
+    Counter.Add(1)
+    ; FastRep.waiting := false
+}
+
+Snow() {
+    LayoutRU()
+    Sleep(200)
+    SendInput("/setweatherlocal extrasunny{enter}")
+    Sleep(600)
+    SendInput("{t}")
+    Sleep(200)
+    SendInput("/togglesnow 0{enter}")
+}
+
+RegisterLiveHotstrings() {
+    DiscordReplies()
+    GenderReplies()
+    for t in [".ку", "/re"]
+        HSL("Репорты", t, "Приветствую, иду, ожидайте.", Reply_Hello)
+    HSF("Команды", "/sd", "/setdim [дименшен]{Left 3}", (*) => (LayoutRU(), SendInput("/setdim  " Cfg.Dimension "{left 3}")))
+    HSF("Команды", "/snow", "погода extrasunny + /togglesnow 0", (*) => Snow())
+    for ev in EventDefs()
+        RegisterEvent(ev)
+}
+
+RegisterEvent(ev) {
+    HSF("Мероприятия", ev.trig, "макрос МП «" ev.title "»", (*) => RunEvent(ev.lines))
+}
+
+
+PopupPages() {
+    k := (i) => (Cfg.Keys.Get(i, "") = "" ? "" : UI.Pretty(Cfg.Keys[i]))
+    p := Map()
+    p["main"] := {title: "Быстрое меню", ic: "bolt", items: [
+        {ic: "set", tx: "Настройки", fn: () => Settings.Show()},
+        ; {ic: "bolt", tx: "Автоответ репортов", on: () => FastRep.on, hint: "F10", fn: () => FastRep.Toggle()},
+        {ic: "keys", tx: "Команды при входе", hint: k(1), fn: () => Act_Vhod()},
+        {ic: "plus", tx: "+1 репорт", hint: k(3), fn: () => Act_RepPlus()},
+        {ic: "minus", tx: "−1 репорт", hint: k(2), fn: () => Act_RepMinus()},
+        {ic: "ev", tx: "Мероприятия", go: "events"},
+        {ic: "user", tx: "Фам-таймеры", go: "fam"},
+        {ic: "iss", tx: "Выдача", hint: k(8), fn: () => Act_Issue()},
+        {ic: "cheat", tx: "Памятка", fn: () => Settings.Show("cheat")},
+        {ic: "list", tx: "Ещё", go: "more"}
+    ]}
+    p["events"] := {title: "Мероприятия", ic: "ev", items: [
+        {ic: "search", tx: "Прятки", fn: () => RunEvent(EventDefs()[1].lines)},
+        {ic: "msg", tx: "Дерби — объявление", fn: () => RunEvent(EventDefs()[2].lines)},
+        {ic: "msg", tx: "Вышибалы — объявление", fn: () => RunEvent(EventDefs()[3].lines)},
+        {ic: "msg", tx: "Анекдоты", fn: () => RunEvent(EventDefs()[4].lines)},
+        {ic: "eye", tx: "Экстрасенсы", fn: () => RunEvent(EventDefs()[5].lines)},
+        {ic: "pin", tx: "Стрелы — ТП-серия", hint: k(4), fn: () => Act_Strel()},
+        {ic: "pin", tx: "Дерби — ТП-серия", hint: k(6), fn: () => Act_Derb()},
+        {ic: "pin", tx: "Вышибалы — ТП-серия", hint: k(7), fn: () => Act_Vb()},
+        {ic: "pin", tx: "AR — ТП-серия", hint: k(5), fn: () => Act_AR()}
+    ]}
+    p["fam"] := {title: "Фам-таймеры", ic: "user", items: [
+        {ic: "play", tx: "/startfamtimer", hint: k(10), fn: () => Act_FamStart()},
+        {ic: "list", tx: "/listfamtimers", hint: k(11), fn: () => Act_FamList()},
+        {ic: "stop", tx: "/stopfamtimer", hint: k(12), fn: () => Act_FamStop()},
+        {ic: "reload", tx: "/continuefamtimer", hint: k(13), fn: () => Act_FamContinue()},
+        {ic: "trash", tx: "/deletefamtimer", hint: k(14), fn: () => Act_FamDelete()},
+        {ic: "check", tx: "/feventon", hint: k(15), fn: () => Act_FEventOn()},
+        {ic: "close", tx: "/feventoff", hint: k(16), fn: () => Act_FEventOff()}
+    ]}
+    p["more"] := {title: "Ещё", ic: "list", items: [
+        {ic: "clothes", tx: "WIKI: одежда гос", fn: () => Run(URL_CLOTHES)},
+        {ic: "table", tx: "Счётчик: показать / скрыть", fn: () => Overlay.Toggle()},
+        {ic: "eye", tx: "Выйти из спека", fn: () => Act_SpecOff()},
+        {ic: "reload", tx: "Перезапуск", hint: "Ctrl+F9", fn: () => Reload()},
+        {ic: "power", tx: "Выход", hint: "Ctrl+F10", fn: () => ExitApp()}
+    ]}
+    return p
+}
+
+PopupKey(n) {
+    Hotkey(String(n), (*) => Popup.Pick(n))
+    Hotkey("Numpad" n, (*) => Popup.Pick(n))
+}
+
+class Popup {
+    static W := 330, ROW_H := 39, HEAD_H := 48, FOOT_H := 34, PAD_T := 10, PAD_B := 8, MAX_ALPHA := 242
+    static g := 0, rows := [], rowMap := Map(), items := []
+    static page := "main", sel := 0, lastMouse := 0, alpha := 0, shownAt := 0
+    static visible := false, prev := 0, ax := 0, ay := 0, timerFn := 0
+
+    static IsActive() => this.visible && this.g && WinActive("ahk_id " this.g.Hwnd)
+
+    static Init() {
+        HotIf((*) => Popup.IsActive())
+        loop 9
+            PopupKey(A_Index)
+        Hotkey("0", (*) => Popup.Pick(10))
+        Hotkey("Numpad0", (*) => Popup.Pick(10))
+        Hotkey("Up", (*) => Popup.Move(-1))
+        Hotkey("Down", (*) => Popup.Move(1))
+        Hotkey("Enter", (*) => Popup.Pick(Popup.sel))
+        Hotkey("NumpadEnter", (*) => Popup.Pick(Popup.sel))
+        Hotkey("BackSpace", (*) => (Popup.page != "main" ? Popup.Open("main") : 0))
+        HotIf()
+    }
+
+    static Toggle() {
+        if this.visible
+            this.Hide()
+        else
+            this.Open("main")
+    }
+
+    static Open(page := "main") {
+        if !this.visible {
+            this.prev := WinExist("A")
+            MouseGetPos(&mx, &my)
+            sc := A_ScreenDPI / 96
+            this.ax := mx - Round(this.W * sc / 2)
+            this.ay := my - 20
+            this.alpha := 0
+        }
+        first := !this.visible
+        this.Build(page, first)
+        this.visible := true
+        this.shownAt := A_TickCount
+        if !this.timerFn
+            this.timerFn := () => Popup.Tick()
+        SetTimer(this.timerFn, 15)
+    }
+
+    static Build(page, first) {
+        this.Teardown()
+        pg := PopupPages()[page]
+        this.page := page
+        this.items := pg.items
+        n := pg.items.Length
+        W := this.W
+        sub := page != "main"
+        bodyH := this.PAD_T + n * this.ROW_H + this.PAD_B
+        totalH := this.HEAD_H + bodyH + this.FOOT_H
+
+        g := Gui("+AlwaysOnTop -Caption +Border +ToolWindow +E0x80000")
+        g.BackColor := UI.SIDEBG
+        g.MarginX := 0, g.MarginY := 0
+
+        head := g.Add("Text", Format("x0 y0 w{} h{} +0xE +0x100", W, this.HEAD_H), "")
+        head.GetPos(, , &hw, &hh)
+        Gfx.SetImage(head, Gfx.PopHeadBitmap(hw, hh, pg.title, pg.ic, sub))
+        clsFn := (*) => Popup.Hide()
+        bCls := UI.Btn(g, W - 40, 0, 40, this.HEAD_H - 1, "", clsFn, "close", Th.c.bar)
+        btns := [[bCls, clsFn]]
+        if sub {
+            backFn := (*) => Popup.Open("main")
+            bBack := UI.Btn(g, 0, 0, 40, this.HEAD_H - 1, "", backFn, "back", Th.c.bar)
+            btns.Push([bBack, backFn])
+        }
+        UI.Drag(head, g, btns)
+
+        this.rows := [], this.rowMap := Map()
+        y0 := this.HEAD_H + this.PAD_T
+        for i, it in pg.items {
+            r := g.Add("Text", Format("x8 y{} w{} h{} +0xE +0x100", y0 + (i - 1) * this.ROW_H, W - 16, this.ROW_H - 3), "")
+            r.OnEvent("Click", Popup.Pick.Bind(Popup, i))
+            r.OnEvent("DoubleClick", Popup.Pick.Bind(Popup, i))
+            this.rows.Push(r)
+            this.rowMap[r.Hwnd] := i
+        }
+        loop n
+            this.Paint(A_Index, false)
+
+        foot := g.Add("Text", Format("x0 y{} w{} h{} +0xE", this.HEAD_H + bodyH, W, this.FOOT_H), "")
+        foot.GetPos(, , &fw, &fh)
+        ftxt := sub ? "Esc — закрыть  •  Backspace — назад  •  цифры" : "Esc — закрыть  •  цифры 1–9, 0 — быстрый выбор"
+        Gfx.SetImage(foot, Gfx.PopFootBitmap(fw, fh, ftxt))
+
+        UI.Frame(g)
+        g.OnEvent("Escape", (*) => Popup.Hide())
+
+        sc := A_ScreenDPI / 96
+        x := this.ax, y := this.ay
+        loop MonitorGetCount() {
+            MonitorGetWorkArea(A_Index, &l, &t, &r2, &b)
+            if (this.ax + Round(W * sc / 2) >= l && this.ax + Round(W * sc / 2) < r2) {
+                x := Max(l, Min(x, r2 - Round(W * sc) - 10))
+                y := Max(t, Min(y, b - Round(totalH * sc) - 10))
+                break
+            }
+        }
+        UI.Alpha(g, first ? 0 : this.MAX_ALPHA)
+        if !first
+            this.alpha := this.MAX_ALPHA
+        this.g := g
+        this.sel := 0
+        this.lastMouse := 0
+        g.Show("x" x " y" y " w" W " h" totalH)
+        Hover.Start(g)
+    }
+
+    static Teardown() {
+        if this.g {
+            try Hover.Stop(this.g)
+            try Hover.RemoveGui(this.g)
+            try this.g.Destroy()
+            this.g := 0
+        }
+    }
+
+    static Hide() {
+        if !this.visible
+            return
+        this.visible := false
+        if this.timerFn
+            SetTimer(this.timerFn, 0)
+        this.Teardown()
+    }
+
+    static Select(i) {
+        if i = this.sel
+            return
+        if this.sel
+            this.Paint(this.sel, false)
+        this.sel := i
+        if i
+            this.Paint(i, true)
+    }
+
+    static Paint(i, sel) {
+        try {
+            it := this.items[i]
+            r := this.rows[i]
+            r.GetPos(, , &pw, &ph)
+            lbl := IsObject(it.tx) ? it.tx() : it.tx
+            hint := it.HasOwnProp("hint") ? it.hint : ""
+            on := it.HasOwnProp("on") && it.on()
+            Gfx.SetImage(r, Gfx.PopRowBitmap(pw, ph, it.ic, lbl, hint, it.HasOwnProp("go"), on, sel))
+        }
+    }
+
+    static Move(d) {
+        n := this.items.Length
+        i := this.sel ? this.sel + d : (d > 0 ? 1 : n)
+        i := (i < 1) ? n : (i > n ? 1 : i)
+        this.Select(i)
+    }
+
+    static Pick(i, *) {
+        if i < 1 || i > this.items.Length
+            return
+        it := this.items[i]
+        if it.HasOwnProp("go") {
+            this.Open(it.go)
+            return
+        }
+        prev := this.prev
+        this.Hide()
+        Sleep(120)
+        if prev {
+            try WinActivate("ahk_id " prev)
+        }
+        Sleep(60)
+        fn := it.fn
+        try
+            fn()
+        catch as e
+            MsgBox("Не удалось выполнить:`n" e.Message, "Ошибка", 16)
+    }
+
+    static Tick() {
+        if !this.visible || !this.g
+            return
+        if this.alpha < this.MAX_ALPHA {
+            this.alpha := Min(this.alpha + 35, this.MAX_ALPHA)
+            UI.Alpha(this.g, this.alpha)
+        }
+        if (A_TickCount - this.shownAt > 400 && !WinActive("ahk_id " this.g.Hwnd)) {
+            this.Hide()
+            return
+        }
+        MouseGetPos(, , , &ctl, 2)
+        idx := this.rowMap.Get(ctl, 0)
+        if idx != this.lastMouse {
+            this.lastMouse := idx
+            if idx
+                this.Select(idx)
+        }
+    }
+}
+
+
+
+class Settings {
+    static W := 860, H := 600, SIDE := 196, HEADH := 44, FOOTH := 58, STRIP := 34
+    static X0 := 220, CW := 616
+    static g := 0, pg := [], pages := Map(), f := Map(), keyNames := Map()
+    static items := [], chrome := [], cur := "main"
+    static defs := [["main", "main", "Главное"], ["set", "set", "Настройки"]
+        , ["binds", "keys", "Бинды"], ["ev", "ev", "Ивенты"], ["iss", "iss", "Выдача"], ["cheat", "cheat", "Памятка"]
+        , ["trig", "bolt", "Триггеры"], ["themes", "palette", "Темы"], ["clicker", "play", "Кликер"]]
+    static footA := [], footB := []
+    static saveBtn := 0, cnt := 0, sideCard := 0
+    static mainRep := 0, loginCard := 0, selDay := 0, barRects := []
+    static lgCv := 0, lgItems := [], lgOn := Map(), lgOff := 0, lgHot := 0, lgSt := 0, lgTm := 0
+    static overlayMoveBtn := 0, overlayVisibilityBtn := 0
+    static hsHead := 0, hsSub := 0, sf := 0, q := 0, qFocus := false, hsHintTop := 0, hsHints := 0
+    static hs := 0, hsEnts := [], hsTotal := 0, hsOff := 0, hsHot := 0, hsSb := false, hsTimer := 0
+    static hsSel := 0, hsSec := "", hsChip := "all", hsTerms := [], hsAlt := "", hsRowsN := 0
+    static hsChips := 0, hsChipList := [], hsChipRects := [], hsDet := 0
+    static hsCopyBtn := 0, hsFavBtn := 0, hsMode := "grid", hsOpenTick := 0
+    static hsSecs := [], hsKeep := Map(), hsShown := Map()
+    static gridc := 0, gridHot := 0, gridTimer := 0, gridCache := Map(), gridState := 0, gridOff := 0
+    static bindRows := [], bindVisible := [], bindOff := 0, bindBar := 0
+
+    static Show(page := "") {
+        if !this.g
+            this.Build()
+        else {
+            if WinGetMinMax("ahk_id " this.g.Hwnd) = -1
+                this.g.Restore()
+            this.g.Show()
+        }
+        Hover.Start(this.g)
+        if page != ""
+            this.Go(page)
+    }
+
+    static Hide() {
+        if !this.g
+            return
+        Hover.Stop(this.g)
+        ToolTip()
+        this.g.Hide()
+        SetTimer(() => TrimMem(true), -1500)
+    }
+
+    static Go(id, *) {
+        this.cur := id
+        h := this.g.Hwnd
+        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 0, "Ptr", 0)
+        for pid, arr in this.pages {
+            if pid = id {
+                for c in arr
+                    c.Visible := true
+            }
+        }
+        for pid, arr in this.pages {
+            if pid != id {
+                for c in arr
+                    c.Visible := false
+            }
+        }
+        form := (id = "set" || id = "ev" || id = "iss" || id = "clicker")
+        for c in this.footA
+            c.Visible := form
+        for c in this.footB
+            c.Visible := !form
+        for it in this.items {
+            if it.nav
+                this.SideDraw(it)
+        }
+        if id = "binds"
+            this.BindRefresh()
+        if id = "cheat" && this.gridc
+            this.HsLayout()
+        if id = "trig"
+            TrgPage.OnShow()
+        if id = "themes"
+            ThemePage.OnShow()
+        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
+        DllCall("RedrawWindow", "Ptr", h, "Ptr", 0, "Ptr", 0, "UInt", 0x185)
+    }
+
+
+    static SideItem(id, glyph, label, y, nav, fn) {
+        c := this.g.Add("Text", Format("x10 y{} w176 h36 +0xE +0x100", y), "")
+        it := {c: c, id: id, glyph: glyph, label: label, nav: nav, hot: false}
+        Hover.Add(c, "n", "h", "", "", (hot) => Settings.SideDraw(it, hot))
+        c.OnEvent("Click", (*) => fn())
+        c.OnEvent("DoubleClick", (*) => fn())
+        this.items.Push(it)
+        this.SideDraw(it)
+    }
+
+    static SideDraw(it, hot := "") {
+        if hot != ""
+            it.hot := hot ? true : false
+        it.c.GetPos(, , &pw, &ph)
+        active := it.nav && it.id = this.cur
+        Gfx.SetImage(it.c, Gfx.SideBitmap(pw, ph, it.glyph, it.label, active, it.hot))
+    }
+
+    static SideRefresh() {
+        if !this.sideCard
+            return
+        this.sideCard.GetPos(, , &pw, &ph)
+        Gfx.SetImage(this.sideCard, Gfx.SideCardBitmap(pw, ph, Cfg.Day, Cfg.Goal, UI.Pretty(Cfg.MenuKey)))
+    }
+
+    static PageHead(title, sub, tw := 420) {
+        t := UI.Label(this.g, this.X0, 66, tw, 30, title, Th.s.hi, "s15 bold")
+        s := UI.Label(this.g, this.X0, 96, 520, 22, sub, UI.DIM, "s10 norm")
+        this.pg.Push(t, s)
+        return s
+    }
+
+    static Cd(x, y, w, h, title := "", right := "") {
+        c := UI.Card(this.g, x, y, w, h, title, right)
+        this.pg.Push(c)
+        return c
+    }
+
+    static Lbl(x, y, w, h, text, color := Th.s.txt2, opts := "s11 norm", bg := Th.s.card) {
+        c := UI.Label(this.g, x, y, w, h, text, color, opts, bg)
+        this.pg.Push(c)
+        return c
+    }
+
+    static Cap(x, y, w, h, text) => this.Lbl(x, y, w, h, text, Th.s.dim, "s10 norm")
+
+    static Edt(name, x, y, w, h, val, num := false) {
+        e := UI.Input(this.g, x, y, w, h, val, num ? "Number" : "", false, Th.c.card)
+        this.f[name] := e.edit
+        this.pg.Push(e.frame, e.edit)
+        return e.edit
+    }
+
+    static KeyF(name, x, y, w, h, key, text, cb := "") {
+        c := UI.KeyField(this.g, x, y, w, h, key, Th.c.card, true, cb)
+        this.f[name] := c
+        this.keyNames[name] := text
+        this.pg.Push(c)
+        return c
+    }
+
+    static KeyRow(id, lx, lw, kx, y, text) {
+        this.Lbl(lx, y, lw, 28, text)
+        this.KeyF("k" id, kx, y, 150, 28, Cfg.Keys.Get(id, ""), text)
+    }
+
+    static Build(x := "", y := "", page := "main", quiet := false) {
+        g := Gui("-Caption +Border +0x2000000" (quiet ? " +E0x80000" : ""))
+        g.BackColor := UI.BG
+        g.MarginX := 0, g.MarginY := 0
+        this.g := g
+        W := this.W, H := this.H, SIDE := this.SIDE, HEADH := this.HEADH
+
+        head := g.Add("Text", Format("x0 y0 w{} h{} +0xE +0x100", W, HEADH), "")
+        head.GetPos(, , &hw, &hh)
+        Gfx.SetImage(head, Gfx.HeadBitmap(hw, hh))
+        minFn := (*) => g.Minimize()
+        clsFn := (*) => ExitApp()
+        bMin := UI.Btn(g, 770, 0, 40, HEADH - 1, "", minFn, "min", Th.c.bar)
+        bCls := UI.Btn(g, 810, 0, 36, HEADH - 1, "", clsFn, "close", Th.c.bar)
+        UI.Drag(head, g, [[bMin, minFn], [bCls, clsFn]])
+
+        UI.ToBack(g.Add("Text", Format("x0 y{} w{} h{} Background{}", HEADH, SIDE, H - HEADH, UI.SIDEBG)))
+        y := HEADH + 14
+        for d in this.defs {
+            this.SideItem(d[1], SideIcon(d[1], d[2]), d[3], y, true, Settings.Go.Bind(Settings, d[1]))
+            y += 39
+        }
+        this.SideItem("clothes", SideIcon("clothes", "clothes"), "Одежда гос", 429, false, () => Run(URL_CLOTHES))
+        this.sideCard := g.Add("Text", "x10 y474 w176 h112 +0xE")
+        this.SideRefresh()
+
+        fa := g.Add("Text", Format("x{} y{} w{} h{} Background{}", SIDE, H - this.FOOTH, W - SIDE, this.FOOTH, UI.BAR))
+        fl := g.Add("Text", Format("x{} y{} w{} h1 Background" Th.s.line0, SIDE, H - this.FOOTH, W - SIDE))
+        hint := UI.Label(g, 221, H - this.FOOTH, 380, this.FOOTH, "Изменения применяются после сохранения", UI.DIM, "s10 norm", UI.BAR)
+        cancel := UI.Btn(g, 626, H - this.FOOTH + 13, 90, 34, "Отмена", () => Settings.Revert(), "g", Th.c.bar)
+        save := UI.Btn(g, 724, H - this.FOOTH + 13, 112, 34, "Сохранить", () => Settings.Save(), "p", Th.c.bar)
+        this.saveBtn := save
+        this.footA := [fa, fl, hint, cancel, save]
+        fb := g.Add("Text", Format("x{} y{} w{} h{} Background{}", SIDE, H - this.STRIP, W - SIDE, this.STRIP, UI.BAR))
+        fbl := g.Add("Text", Format("x{} y{} w{} h1 Background" Th.s.line0, SIDE, H - this.STRIP, W - SIDE))
+        this.footB := [fb, fbl]
+        this.chrome := [head, bMin, bCls]
+        for c in [head, fa, fl, fb, fbl]
+            UI.ToBack(c)
+
+        this.BuildMain()
+        this.BuildSet()
+        this.BuildBinds()
+        this.BuildEv()
+        this.BuildIss()
+        this.BuildClicker()
+        this.BuildCheat()
+        TrgPage.Build()
+        ThemePage.Build()
+        UI.ApplyZ(g)
+
+        this.Go(page)
+        UI.Frame(g)
+        g.OnEvent("Close", (*) => ExitApp())
+        if quiet
+            UI.Alpha(g, 0)
+        g.Show((quiet ? "NoActivate " : "") "w" W " h" H (x = "" ? "" : " x" x " y" y))
+    }
+
+    static SnapForm() {
+        snap := Map()
+        for name, c in this.f {
+            if name = "q"
+                continue
+            try {
+                h := c.Hwnd
+                if UI.TogVals.Has(h)
+                    snap[name] := ["t", UI.TogGet(c)]
+                else if UI.KeyVals.Has(h)
+                    snap[name] := ["k", UI.KeyGet(c)]
+                else if UI.SegVals.Has(h)
+                    snap[name] := ["s", UI.SegGet(c)]
+                else if c.Type = "Edit"
+                    snap[name] := ["e", c.Value]
+            }
+        }
+        return snap
+    }
+
+    static RestoreForm(snap) {
+        for name, v in snap {
+            if !this.f.Has(name)
+                continue
+            c := this.f[name]
+            try {
+                switch v[1] {
+                case "t":
+                    UI.TogSet(c, v[2])
+                case "k":
+                    UI.KeySet(c, v[2])
+                case "s":
+                    UI.SegSet(c, v[2])
+                case "e":
+                    if c.Value != v[2]
+                        c.Value := v[2]
+                }
+            }
+        }
+    }
+
+    static Reskin(page := "") => this.ReskinDone(this.ReskinPrep(page))
+
+    static Freeze() {
+        g := this.g
+        if !g
+            return
+        for t in [this.gridTimer, this.hsTimer, ThemePage.tm, TrgPage.tm] {
+            if IsObject(t)
+                try SetTimer(t, 0)
+        }
+        try Hover.Stop(g)
+    }
+
+    static ReskinPrep(page := "") {
+        old := this.g
+        if !old
+            return 0
+        vis := DllCall("user32\IsWindowVisible", "Ptr", old.Hwnd) ? true : false
+        if page = ""
+            page := this.cur
+        snap := this.SnapForm()
+        rc := Buffer(16, 0)
+        DllCall("user32\GetWindowRect", "Ptr", old.Hwnd, "Ptr", rc)
+        ox := NumGet(rc, 0, "Int"), oy := NumGet(rc, 4, "Int")
+        if WinGetMinMax("ahk_id " old.Hwnd) = -1 || ox < -10000 || oy < -10000 {
+            wp := Buffer(44, 0)
+            NumPut("UInt", 44, wp, 0)
+            DllCall("user32\GetWindowPlacement", "Ptr", old.Hwnd, "Ptr", wp)
+            ox := NumGet(wp, 28, "Int"), oy := NumGet(wp, 32, "Int")
+        }
+        for t in [this.gridTimer, this.hsTimer, ThemePage.tm, TrgPage.tm] {
+            if IsObject(t)
+                try SetTimer(t, 0)
+        }
+        ToolTip()
+        try Hover.Stop(old)
+        Hover.RemoveGui(old)
+        this.items := []
+        this.pages := Map()
+        this.f := Map()
+        this.keyNames := Map()
+        this.gridCache := Map()
+        this.Build(ox, oy, page, true)
+        ng := this.g
+        DllCall("user32\SetWindowPos", "Ptr", ng.Hwnd, "Ptr", 0, "Int", ox, "Int", oy, "Int", 0, "Int", 0, "UInt", 0x15)
+        this.RestoreForm(snap)
+        this.SideRefresh()
+        if !vis
+            ng.Hide()
+        DllCall("user32\RedrawWindow", "Ptr", ng.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x185)
+        return {old: old, ng: ng, vis: vis}
+    }
+
+    static ReskinDone(o) {
+        if !o
+            return
+        ng := o.ng
+        UI.Alpha(ng, 255)
+        ng.Opt("-E0x80000")
+        UI.Forget(o.old)
+        try o.old.Destroy()
+        if o.vis {
+            try WinActivate("ahk_id " ng.Hwnd)
+            Hover.Start(ng)
+        }
+    }
+
+    static BuildMain() {
+        this.pg := []
+        g := this.g
+        this.PageHead("Главное", "Сводка за день и быстрые действия")
+        this.mainRep := g.Add("Text", "x220 y130 w616 h200 +0xE +0x100", "")
+        this.mainRep.OnEvent("Click", (*) => Settings.MainClick())
+        this.mainRep.OnEvent("DoubleClick", (*) => Settings.MainClick())
+        UI.ToBack(this.mainRep)
+        this.pg.Push(this.mainRep)
+        this.pg.Push(UI.Btn(g, 425, 244, 64, 48, "−1", () => Counter.Add(-1, false), "nb", Th.c.card))
+        this.pg.Push(UI.Btn(g, 497, 244, 64, 48, "+1", () => Counter.Add(1, false), "ab", Th.c.card))
+
+        kc := g.Add("Text", "x220 y346 w616 h210 +0xE", "")
+        UI.ToBack(kc)
+        this.pg.Push(kc)
+        kc.GetPos(, , &kw, &kh)
+        Gfx.SetImage(kc, Gfx.MainKeysBitmap(kw, kh, "откроется по клавише"))
+        cb := (c) => Settings.ApplyMainKeys()
+        cy := 346 + 58
+        mk := this.KeyF("menukey", 570, cy - 17, 160, 34, Cfg.MenuKey, "Быстрое меню", cb)
+        this.pg.Push(UI.Btn(g, 740, cy - 14, 78, 28, "Изменить", () => UI.KeyCapture(mk), "o", Th.c.card))
+        names := ["Команды при входе", "Убрать −1 репорт", "Добавить +1 репорт"]
+        loop 3 {
+            cy := 346 + 58 + A_Index * 43
+            this.KeyF("k" A_Index, 658, cy - 17, 160, 34, Cfg.Keys.Get(A_Index, ""), names[A_Index], cb)
+        }
+        this.pages["main"] := this.pg
+        this.MainRefresh()
+    }
+
+    static MainRefresh() {
+        if !this.mainRep
+            return
+        this.mainRep.GetPos(, , &w, &h)
+        st := {rects: []}
+        Gfx.SetImage(this.mainRep, Gfx.MainRepBitmap(w, h, Cfg.Day, Cfg.Goal, Cfg.Week, Cfg.Days, Cfg.WD(), this.selDay, st))
+        this.barRects := st.rects
+        this.SideRefresh()
+    }
+
+    static MainClick() {
+        p := UI.CursorIn(this.mainRep)
+        s := A_ScreenDPI / 96
+        if p[2] < 60 * s
+            return
+        for i, r in this.barRects {
+            if p[1] >= r[1] - 4 * s && p[1] < r[1] + r[2] + 4 * s {
+                this.selDay := (this.selDay = i) ? 0 : i
+                this.MainRefresh()
+                return
+            }
+        }
+        if this.selDay {
+            this.selDay := 0
+            this.MainRefresh()
+        }
+    }
+
+    static ApplyMainKeys() {
+        f := this.f
+        loop 3
+            Cfg.Keys[A_Index] := UI.KeyGet(f["k" A_Index])
+        mk := UI.KeyGet(f["menukey"])
+        if mk = "" {
+            mk := "Insert"
+            UI.KeySet(f["menukey"], "Insert")
+        }
+        Cfg.MenuKey := mk
+        Cfg.Save()
+        Binds.Apply()
+        this.SideRefresh()
+        Toast("Клавиша сохранена")
+    }
+
+    static BuildSet() {
+        this.pg := []
+        g := this.g
+        this.PageHead("Настройки", "Персонаж, счётчик и команды при входе")
+
+        this.Cd(220, 130, 160, 148, "ПЕРСОНАЖ")
+        gg := []
+        c1 := UI.Radio(g, 238, 164, 124, 44, "Мужской", Cfg.Gender = 1, gg, "male")
+        c2 := UI.Radio(g, 238, 218, 124, 44, "Женский", Cfg.Gender = 2, gg, "female")
+        this.f["g1"] := c1, this.f["g2"] := c2
+        this.pg.Push(c1, c2)
+
+        this.Cd(394, 130, 270, 148, "МЕНЮ РЕПОРТОВ")
+        this.overlayMoveBtn := UI.Btn(g, 412, 164, 234, 28, "Переместить", () => Overlay.BeginMove(), "o", Th.c.card)
+        this.overlayVisibilityBtn := UI.Btn(g, 412, 200, 234, 28, Overlay.shown ? "Скрыть" : "Показать", () => Overlay.Toggle(), Overlay.shown ? "g" : "p", Th.c.card)
+        this.pg.Push(this.overlayMoveBtn, this.overlayVisibilityBtn)
+        this.Cap(412, 236, 112, 28, "Норма в день")
+        this.Edt("goal", 526, 236, 120, 28, Cfg.Goal, true)
+
+        this.Cd(678, 130, 158, 148, "ПРОЧЕЕ")
+        this.Cap(696, 160, 124, 20, "Время /settimelocal")
+        this.Edt("settime", 696, 182, 122, 28, Cfg.SetTime)
+        this.Cap(696, 218, 124, 20, "Номер фракции")
+        this.Edt("fraction", 696, 240, 122, 28, Cfg.Fraction, true)
+
+        this.Cd(220, 292, 218, 238, "ДИСКОРДЫ")
+        this.Cap(238, 330, 182, 20, "Дискорд")
+        this.Edt("dis", 238, 352, 182, 34, Cfg.Dis)
+        this.Cap(238, 394, 182, 20, "Дискорд ГА")
+        this.Edt("gadis", 238, 416, 182, 34, Cfg.DisGA)
+        this.Cap(238, 458, 182, 20, "Дискорд зГА")
+        this.Edt("zgadis", 238, 480, 182, 34, Cfg.DisZGA)
+        for n in ["dis", "gadis", "zgadis"]
+            SendMessage(0x1501, 1, StrPtr(n = "dis" ? "name#0001" : "Не указан"), this.f[n])
+
+        this.loginCard := this.Cd(452, 292, 384, 238, "КОМАНДЫ ПРИ ВХОДЕ")
+        lgc := g.Add("Text", "x470 y328 w350 h146 +0xE +0x100", "")
+        lgc.OnEvent("Click", (*) => Settings.LgClick())
+        lgc.OnEvent("DoubleClick", (*) => Settings.LgClick())
+        this.lgTm := () => Settings.LgTick()
+        Hover.Add(lgc, "n", "h", "", "", (hot) => Settings.LgHover(hot))
+        this.lgCv := lgc
+        this.lgOff := 0
+        this.lgHot := 0
+        this.pg.Push(lgc)
+        this.pg.Push(UI.Btn(g, 470, 482, 104, 28, "Включить все", () => Settings.LoginAll(1), "o", Th.c.card))
+        this.pg.Push(UI.Btn(g, 582, 482, 112, 28, "Выключить все", () => Settings.LoginAll(0), "o", Th.c.card))
+        this.pg.Push(UI.Btn(g, 702, 482, 118, 28, "Изменить", () => LoginDlg.Open(), "o", Th.c.card, "pencil"))
+        this.pages["set"] := this.pg
+        this.LgReload()
+    }
+
+    static LgBuildItems() {
+        out := []
+        for d in Cfg.LoginDefs {
+            if !Cfg.LoginHide.Has(d[2])
+                out.Push({id: d[2], label: Cfg.LoginLab.Get(d[2], d[1]), cmd: d[1]})
+        }
+        for c in Cfg.LoginCustom {
+            if !c.hide
+                out.Push({id: c.id, label: c.cmd, cmd: c.cmd})
+        }
+        return out
+    }
+
+    static LgReload() {
+        this.lgOn := Map()
+        for d in Cfg.LoginDefs
+            this.lgOn[d[2]] := Cfg.Login[d[2]] ? 1 : 0
+        for c in Cfg.LoginCustom
+            this.lgOn[c.id] := c.on ? 1 : 0
+        this.LgRefresh()
+    }
+
+    static LgRefresh() {
+        if !this.lgCv
+            return
+        this.lgItems := this.LgBuildItems()
+        this.LgDraw()
+        this.LoginCount()
+    }
+
+    static LgCommit() {
+        for d in Cfg.LoginDefs
+            Cfg.Login[d[2]] := this.lgOn.Get(d[2], 0)
+        for c in Cfg.LoginCustom
+            c.on := this.lgOn.Get(c.id, 0) ? true : false
+    }
+
+    static LgDraw() {
+        if !this.lgCv
+            return
+        this.lgCv.GetPos(, , &pw, &ph)
+        st := {items: this.lgItems, on: this.lgOn, off: this.lgOff, hot: this.lgHot}
+        hb := Gfx.LoginChipsBitmap(pw, ph, st)
+        this.lgOff := st.off
+        this.lgSt := st
+        Gfx.SetImage(this.lgCv, hb)
+    }
+
+    static LgAt() {
+        st := this.lgSt
+        if !st
+            return 0
+        p := UI.CursorIn(this.lgCv)
+        for i, r in st.rects {
+            if p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                return i
+        }
+        return 0
+    }
+
+    static LgHover(hot) {
+        if hot
+            SetTimer(this.lgTm, 40)
+        else {
+            SetTimer(this.lgTm, 0)
+            this.lgHot := 0
+            ToolTip()
+            this.LgDraw()
+        }
+    }
+
+    static LgTick() {
+        i := this.LgAt()
+        if i = this.lgHot
+            return
+        this.lgHot := i
+        if i && this.lgSt.cut.Has(i) && this.lgSt.cut[i]
+            ToolTip(this.lgItems[i].cmd)
+        else
+            ToolTip()
+        this.LgDraw()
+    }
+
+    static LgClick() {
+        i := this.LgAt()
+        if !i
+            return
+        id := this.lgItems[i].id
+        this.lgOn[id] := this.lgOn.Get(id, 0) ? 0 : 1
+        this.LgDraw()
+        this.LoginCount()
+    }
+
+    static LgWheel(w) {
+        MouseGetPos(, , , &ctl, 2)
+        if ctl != this.lgCv.Hwnd
+            return
+        d := (w >> 16) & 0xFFFF
+        if d >= 0x8000
+            d -= 0x10000
+        this.lgOff -= d / 120 * 46 * (A_ScreenDPI / 96)
+        this.LgDraw()
+        return 0
+    }
+
+    static LoginCount() {
+        if !this.loginCard
+            return
+        n := 0
+        for it in this.lgItems
+            n += this.lgOn.Get(it.id, 0) ? 1 : 0
+        UI.CardRight(this.loginCard, "Включено " n " из " this.lgItems.Length)
+    }
+
+    static LoginAll(v) {
+        for it in this.lgItems
+            this.lgOn[it.id] := v ? 1 : 0
+        this.LgDraw()
+        this.LoginCount()
+    }
+
+    static BuildBinds() {
+        this.pg := []
+        this.PageHead("Бинды", "Команды чата по клавише или кнопке мыши")
+        this.Cd(220, 130, 616, 399, "ДЕЙСТВИЯ")
+        this.bindRows := []
+        loop 14 {
+            slot := A_Index
+            col := Floor((slot - 1) / 7)
+            x := 236 + col * 300
+            y := 166 + Mod(slot - 1, 7) * 43
+            label := this.Lbl(x, y, 130, 28, "")
+            key := UI.KeyField(this.g, x + 142, y, 150, 28, "", Th.c.card, true
+                , Settings.BindKeyChanged.Bind(Settings, slot))
+            this.pg.Push(key)
+            this.bindRows.Push({label: label, key: key})
+        }
+        this.bindBar := this.g.Add("Text", "x829 y166 w7 h287 +0xE +0x100", "")
+        this.pg.Push(this.bindBar)
+        this.pg.Push(UI.Btn(this.g, 236, 484, 150, 32, "Изменить", () => BindDlg.Open(), "g", Th.c.card, "pencil"))
+        this.pages["binds"] := this.pg
+        this.BindRefresh()
+    }
+
+    static BindRefresh() {
+        this.bindVisible := []
+        for i, d in ChatBinds.items {
+            if !d.hide
+                this.bindVisible.Push(i)
+        }
+        this.bindOff := Min(this.bindOff, Max(0, this.bindVisible.Length - this.bindRows.Length))
+        for slot, row in this.bindRows {
+            pos := this.bindOff + slot
+            shown := this.cur = "binds" && this.bindVisible.Has(pos)
+            row.label.Visible := shown
+            row.key.Visible := shown
+            if this.bindVisible.Has(pos) {
+                i := this.bindVisible[pos]
+                d := ChatBinds.items[i]
+                row.label.Text := d.name
+                UI.KeySet(row.key, d.key)
+            }
+        }
+        this.bindBar.Visible := this.cur = "binds" && this.bindVisible.Length > this.bindRows.Length
+        if this.bindBar.Visible {
+            this.bindBar.GetPos(, , &w, &h)
+            Gfx.SetImage(this.bindBar, Gfx.BindBarBitmap(w, h, this.bindVisible.Length, this.bindRows.Length, this.bindOff))
+        }
+    }
+
+    static BindScroll(dir) {
+        this.bindOff := Max(0, Min(Max(0, this.bindVisible.Length - this.bindRows.Length), this.bindOff + dir))
+        this.BindRefresh()
+    }
+
+    static BindBarDrag() {
+        maxOff := this.bindVisible.Length - this.bindRows.Length
+        if maxOff <= 0 || !this.bindBar.Visible
+            return
+        this.bindBar.GetPos(, , , &h)
+        thumb := Max(24 * A_ScreenDPI / 96, h * this.bindRows.Length / this.bindVisible.Length)
+        loop {
+            p := UI.CursorIn(this.bindBar)
+            this.bindOff := Round(Max(0, Min(1, (p[2] - thumb / 2) / (h - thumb))) * maxOff)
+            this.BindRefresh()
+            if !GetKeyState("LButton", "P")
+                break
+            Sleep(15)
+        }
+    }
+
+    static BindKeyChanged(slot, *) {
+        pos := this.bindOff + slot
+        if !this.bindVisible.Has(pos)
+            return
+        i := this.bindVisible[pos]
+        ChatBinds.items[i].key := UI.KeyGet(this.bindRows[slot].key)
+        ChatBinds.Save()
+    }
+
+    static BuildEv() {
+        this.pg := []
+        this.PageHead("Ивенты", "ТП-серии и фам-таймеры")
+
+        this.Cd(220, 130, 300, 180, "ТП-СЕРИИ")
+        names := ["Стрелы", "Серия AR", "Дерби", "Вышибалы"]
+        loop 4
+            this.KeyRow(3 + A_Index, 236, 110, 354, 165 + (A_Index - 1) * 34, names[A_Index])
+
+        this.Cd(536, 130, 300, 180, "ПАРАМЕТРЫ")
+        this.Lbl(552, 165, 130, 28, "Дименшен")
+        this.Edt("dim", 710, 165, 110, 28, Cfg.Dimension, true)
+        this.Lbl(552, 199, 130, 28, "ID фамы")
+        this.Edt("fam", 710, 199, 110, 28, Cfg.Fam, true)
+        z := UI.Seg(this.g, 552, 246, 268, 28, ["ВЗЗ · 100", "MCL · 150"], Cfg.ZoneMode = 2 ? 2 : 1, Th.c.card)
+        this.f["zone"] := z
+        this.pg.Push(z)
+
+        this.Cd(220, 322, 616, 199, "ФАМ-ТАЙМЕРЫ")
+        left := ["/startfamtimer", "/listfamtimers", "/stopfamtimer", "/continuefamtimer"]
+        right := ["/deletefamtimer", "/feventon", "/feventoff"]
+        for i, t in left
+            this.KeyRow(9 + i, 236, 120, 358, 359 + (i - 1) * 34, t)
+        for i, t in right
+            this.KeyRow(13 + i, 546, 120, 668, 359 + (i - 1) * 34, t)
+        this.pages["ev"] := this.pg
+    }
+
+    static BuildIss() {
+        this.pg := []
+        this.PageHead("Выдача", "Команды для быстрой выдачи")
+
+        this.Cd(220, 130, 616, 299, "КОМАНДЫ ДЛЯ ВЫДАЧИ")
+        e := UI.Input(this.g, 236, 160, 584, 219, Cfg.CommandsText(), "Multi +VScroll +WantReturn", true, Th.c.card)
+        UI.Dark(e.edit)
+        this.f["cmds"] := e.edit
+        this.pg.Push(e.frame, e.edit)
+        this.cnt := this.Lbl(237, 388, 300, 24, "", Th.s.dim, "s10 norm")
+        this.Lbl(550, 388, 80, 24, "Пауза")
+        this.Edt("issueDelay", 638, 384, 110, 28, Cfg.IssueDelay, true)
+        this.Lbl(757, 388, 40, 24, "мс")
+        e.edit.OnEvent("Change", (*) => Settings.IssCount())
+        this.IssCount()
+
+        this.Cd(220, 442, 428, 87, "ЗАПУСК")
+        this.Lbl(237, 476, 200, 28, "Клавиша выдачи")
+        this.KeyF("k8", 484, 476, 150, 28, Cfg.Keys.Get(8, ""), "Клавиша выдачи")
+        this.pg.Push(UI.Btn(this.g, 663, 486, 173, 34, "Сохранить команды"
+            , () => Settings.SaveIss(), "p", Th.c.bg))
+        this.pages["iss"] := this.pg
+    }
+
+    static IssCount() {
+        n := 0
+        for ln in StrSplit(this.f["cmds"].Value, "`n", "`r") {
+            if Trim(ln) != ""
+                n++
+        }
+        this.cnt.Text := "Команд: " n
+    }
+
+    static ReadIssueDelay() {
+        value := Trim(this.f["issueDelay"].Value)
+        if !IsInteger(value) || Integer(value) < 0 || Integer(value) > 60000 {
+            Toast("Пауза: укажите число от 0 до 60000 мс")
+            return -1
+        }
+        return Integer(value)
+    }
+
+    static SaveIss() {
+        issueDelay := this.ReadIssueDelay()
+        if issueDelay < 0
+            return
+        Cfg.SaveCommands(this.f["cmds"].Value)
+        Cfg.IssueDelay := issueDelay
+        IniWrite(issueDelay, INI_FILE, "App", "IssueDelay")
+        Toast("Команды сохранены!")
+    }
+
+    static BuildClicker() {
+        this.pg := []
+        this.PageHead("Кликер", "Повторные нажатия левой кнопкой мыши в GTA5")
+        this.Cd(220, 130, 616, 388, "НАСТРОЙКИ КЛИКЕРА")
+
+        this.Lbl(240, 181, 250, 32, "Кликер")
+        enabled := UI.Seg(this.g, 572, 176, 244, 38, ["Выключен", "Включён"], Cfg.ClickerEnabled ? 2 : 1)
+        this.f["clickerEnabled"] := enabled
+        this.pg.Push(enabled)
+        changed := (*) => SetTimer(() => Settings.SaveClickerEnabled(), -1)
+        enabled.OnEvent("Click", changed)
+        enabled.OnEvent("DoubleClick", changed)
+
+        this.Lbl(240, 246, 250, 32, "Кнопка кликера")
+        this.KeyF("clickerKey", 572, 241, 244, 38, Cfg.ClickerKey, "Кнопка кликера", (*) => Settings.SaveClickerKey())
+
+        this.Lbl(240, 311, 250, 32, "Интервал между кликами")
+        this.Edt("clickerInterval", 572, 306, 160, 38, Cfg.ClickerInterval, true)
+        this.Lbl(744, 311, 50, 32, "мс")
+
+        this.Lbl(240, 376, 250, 32, "Режим работы")
+        mode := UI.Seg(this.g, 572, 371, 244, 38, ["Удержание", "Нажатие"], Cfg.ClickerMode = "toggle" ? 2 : 1)
+        this.f["clickerMode"] := mode
+        this.pg.Push(mode)
+
+        this.Lbl(240, 436, 572, 20, "Нажмите на поле и выберите клавишу или кнопку мыши.", Th.s.dim, "s10 norm")
+        this.Lbl(240, 464, 572, 20, "В режиме нажатия повторное нажатие остановит кликер.", Th.s.dim, "s10 norm")
+        this.Lbl(240, 492, 572, 20, "Когда кликер включён, индикатор счётчика горит мягким красным.", Th.s.dim, "s10 norm")
+        this.pages["clicker"] := this.pg
+    }
+
+    static SaveClickerKey() {
+        key := UI.KeyGet(this.f["clickerKey"])
+        if key = "" && (Cfg.ClickerEnabled || UI.SegGet(this.f["clickerEnabled"]) = 2) {
+            UI.KeySet(this.f["clickerKey"], Cfg.ClickerKey)
+            Toast("Выберите кнопку кликера")
+            return
+        }
+        try IniWrite(key, INI_FILE, "Clicker", "Key")
+        catch {
+            UI.KeySet(this.f["clickerKey"], Cfg.ClickerKey)
+            Toast("Не удалось сохранить кнопку кликера")
+            return
+        }
+        Cfg.ClickerKey := key
+        Clicker.Apply()
+        Toast("Кнопка кликера сохранена")
+    }
+
+    static SaveClickerEnabled() {
+        enabled := UI.SegGet(this.f["clickerEnabled"]) = 2
+        if enabled && UI.KeyGet(this.f["clickerKey"]) = "" {
+            UI.SegSet(this.f["clickerEnabled"], Cfg.ClickerEnabled ? 2 : 1)
+            Toast("Выберите кнопку кликера")
+            return
+        }
+        try IniWrite(enabled ? 1 : 0, INI_FILE, "Clicker", "Enabled")
+        catch {
+            UI.SegSet(this.f["clickerEnabled"], Cfg.ClickerEnabled ? 2 : 1)
+            Toast("Не удалось сохранить состояние кликера")
+            return
+        }
+        Cfg.ClickerEnabled := enabled
+        Clicker.Apply()
+    }
+
+    static KeyOwner(key, except := 0) {
+        lk := StrLower(key)
+        ; fixed := Map("f10", "Автоответ репортов", "!9", "Автоответ (долгий ответ)", "^f9", "Перезапуск скрипта", "^f10", "Выход из скрипта")
+        fixed := Map("^f9", "Перезапуск скрипта", "^f10", "Выход из скрипта")
+        if fixed.Has(lk)
+            return fixed[lk]
+        for name, c in this.f {
+            if !this.keyNames.Has(name)
+                continue
+            if except && c.Hwnd = except.Hwnd
+                continue
+            if StrLower(UI.KeyGet(c)) = lk
+                return "«" this.keyNames[name] "»"
+        }
+        for i, d in ChatBinds.items {
+            if StrLower(d.key) = lk
+                return "«" d.name "»"
+        }
+        return ""
+    }
+
+    static BuildCheat() {
+        this.pg := []
+        g := this.g
+        s := A_ScreenDPI / 96
+        this.hsHead := g.Add("Text", "x220 y54 w440 h50 +0xE +0x100 +0x4000000", "")
+        this.hsHead.OnEvent("Click", (*) => Settings.HsHeadClick())
+        this.hsHead.OnEvent("DoubleClick", (*) => Settings.HsHeadClick())
+        this.hsSub := g.Add("Text", "x220 y104 w616 h20 +0xE +0x4000000", "")
+        this.pg.Push(this.hsHead, this.hsSub)
+        this.hsHintTop := g.Add("Text", "x676 y74 w160 h28 +0xE", "")
+        this.hsHintTop.GetPos(, , &hw, &hh)
+        Gfx.SetImage(this.hsHintTop, Gfx.SearchHintBitmap(hw, hh))
+        this.pg.Push(this.hsHintTop)
+
+        this.HsSecsBuild()
+
+        sf := g.Add("Text", "x220 y128 w616 h38 +0xE +0x100", "")
+        this.sf := sf
+        UI.ToBack(sf)
+        sf.OnEvent("Click", (*) => Settings.SearchClick())
+        sf.OnEvent("DoubleClick", (*) => Settings.SearchClick())
+        UI.Font_(g, "s11 norm")
+        q := g.Add("Edit", Format("x{} y128 w190 r1 Background{} c{} -E0x200 -Border", 220 + 44, UI.FIELD, Th.s.hi), "")
+        sf.GetPos(, &fy, , &fh)
+        q.GetPos(&ex, , &ew)
+        eh := UI.TextH(q) + 2
+        DllCall("SetWindowPos", "Ptr", q.Hwnd, "Ptr", 0, "Int", ex, "Int", fy + (fh - eh) // 2, "Int", ew, "Int", eh, "UInt", 0x14)
+        SendMessage(0x1501, 1, StrPtr("Поиск по триггеру и тексту…"), q)
+        q.OnEvent("Change", (*) => Settings.Filter())
+        q.OnEvent("Focus", (*) => (Settings.qFocus := true, Settings.SearchDraw()))
+        q.OnEvent("LoseFocus", (*) => (Settings.qFocus := false, Settings.SearchDraw()))
+        UI.ToFront(q)
+        this.q := q
+        this.f["q"] := q
+        this.pg.Push(sf, q)
+
+        gridc := g.Add("Text", "x220 y174 w616 h392 +0xE +0x100", "")
+        gridc.OnEvent("Click", (*) => Settings.GridClick())
+        gridc.OnEvent("DoubleClick", (*) => Settings.GridClick())
+        this.gridTimer := () => Settings.GridTick()
+        Hover.Add(gridc, "n", "h", "", "", (hot) => Settings.GridHover(hot))
+        this.gridc := gridc
+        this.pg.Push(gridc)
+
+        chips := g.Add("Text", "x220 y180 w616 h26 +0xE +0x100", "")
+        chips.OnEvent("Click", (*) => Settings.ChipClick())
+        chips.OnEvent("DoubleClick", (*) => Settings.ChipClick())
+        this.hsChips := chips
+        this.pg.Push(chips)
+
+        hs := g.Add("Text", "x220 y220 w316 h346 +0xE +0x100", "")
+        hs.OnEvent("Click", (*) => Settings.HsClick())
+        hs.OnEvent("DoubleClick", (*) => Settings.HsClick(true))
+        this.hsTimer := () => Settings.HsTick()
+        Hover.Add(hs, "n", "h", "", "", (hot) => Settings.HsHover(hot))
+        this.hs := hs
+        this.pg.Push(hs)
+
+        det := g.Add("Text", "x550 y220 w286 h346 +0xE", "")
+        this.hsDet := det
+        this.pg.Push(det)
+        this.hsCopyBtn := UI.Btn(g, 568, 512, 142, 36, "Копировать триггер", () => Settings.CopyTrig(), "p", Th.c.card)
+        this.hsFavBtn := UI.Btn(g, 718, 512, 100, 36, "Избранное", () => Settings.FavToggle(), "g", Th.c.card, "star")
+        this.pg.Push(this.hsCopyBtn, this.hsFavBtn)
+
+        hints := g.Add("Text", Format("x{} y{} w{} h{} +0xE", this.SIDE, this.H - this.STRIP + 1, this.W - this.SIDE, this.STRIP - 1), "")
+        hints.GetPos(, , &hw, &hh)
+        Gfx.SetImage(hints, Gfx.HintsBitmap(hw, hh))
+        this.hsHints := hints
+        this.pg.Push(hints)
+        this.pages["cheat"] := this.pg
+
+        HotIf(HotCond("hsList", (*) => Settings.ListOK()))
+        Hotkey("Up", (*) => Settings.MoveSel(-1), "On")
+        Hotkey("Down", (*) => Settings.MoveSel(1), "On")
+        Hotkey("Enter", (*) => Settings.CopyTrig(), "On")
+        Hotkey("NumpadEnter", (*) => Settings.CopyTrig(), "On")
+        Hotkey("Tab", (*) => Settings.CycleChip(1), "On")
+        Hotkey("+Tab", (*) => Settings.CycleChip(-1), "On")
+        Hotkey("Escape", (*) => Settings.HsBack(), "On")
+        HotIf(HotCond("hsKeys", (*) => Settings.KeysOK()))
+        Hotkey("^f", (*) => Settings.FocusSearch(), "On")
+        HotIf(HotCond("hsBack", (*) => Settings.BackOK()))
+        Hotkey("Backspace", (*) => Settings.HsBack(), "On")
+        HotIf()
+        this.Filter()
+        SetTimer(() => Settings.GridWarm(), -400)
+    }
+
+    static HsSecsBuild() {
+        have := Map()
+        this.hsSecs := []
+        for it in HS_LIST {
+            if !have.Has(it.cat) {
+                have[it.cat] := this.hsSecs.Length + 1
+                this.hsSecs.Push([it.cat, 0])
+            }
+            this.hsSecs[have[it.cat]][2] += 1
+        }
+        this.hsSecs.Push(["Избранное", 0])
+    }
+
+    static HsRefresh() {
+        this.HsSecsBuild()
+        ok := (this.hsSec = "")
+        for sc in this.hsSecs {
+            if sc[1] = this.hsSec
+                ok := true
+        }
+        if !ok
+            this.hsSec := ""
+        this.gridCache := Map()
+        this.Filter(true)
+    }
+
+    static KeysOK() => this.g && this.cur = "cheat" && WinActive("ahk_id " this.g.Hwnd)
+
+    static ListOK() => this.KeysOK() && this.hsMode = "list"
+
+    static BackOK() {
+        if !this.ListOK()
+            return false
+        try {
+            if ControlGetFocus("ahk_id " this.g.Hwnd) = this.q.Hwnd && this.q.Value != ""
+                return false
+        }
+        return true
+    }
+
+    static FocusSearch() {
+        this.q.Focus()
+        DllCall("SendMessageW", "Ptr", this.q.Hwnd, "UInt", 0xB1, "Ptr", 0, "Ptr", -1)
+    }
+
+    static Fresh() => (A_TickCount - this.hsOpenTick < 450)
+
+    static OpenSec(cat) {
+        this.hsOpenTick := A_TickCount
+        this.hsSec := cat
+        this.hsChip := "all"
+        this.hsOff := 0
+        this.Filter()
+    }
+
+    static HsBack() {
+        this.hsOpenTick := A_TickCount
+        this.hsSec := ""
+        this.hsChip := "all"
+        this.q.Value := ""
+        this.Filter()
+    }
+
+    static HsHeadClick() {
+        if this.hsMode != "list"
+            return
+        p := UI.CursorIn(this.hsHead)
+        if p[1] < 440 * (A_ScreenDPI / 96)
+            this.HsBack()
+    }
+
+    static HsLayout() {
+        sec := (this.hsMode = "list")
+        this.gridc.Visible := !sec
+        this.hsHintTop.Visible := !sec
+        for c in [this.hsChips, this.hs, this.hsDet, this.hsCopyBtn, this.hsFavBtn, this.hsHints]
+            c.Visible := sec
+        if !sec
+            this.GridDraw()
+    }
+
+    static SearchDraw() {
+        this.sf.GetPos(, , &pw, &ph)
+        st := {focus: this.qFocus, count: HS_LIST.Length, text: this.q.Value, alt: this.hsAlt}
+        Gfx.SetImage(this.sf, Gfx.SearchBitmap(pw, ph, st))
+        FitSearchEdit(this.sf, this.q, st)
+        this.q.Redraw()
+    }
+
+    static SearchClick() {
+        p := UI.CursorIn(this.sf)
+        this.sf.GetPos(, , &pw)
+        if this.q.Value != "" && p[1] >= pw - 46 * (A_ScreenDPI / 96) {
+            this.q.Value := ""
+            this.Filter()
+            this.q.Focus()
+            return
+        }
+        this.q.Focus()
+    }
+
+    static GridData() {
+        cats := []
+        for i, sc in this.hsSecs {
+            if i < this.hsSecs.Length
+                cats.Push(sc)
+        }
+        top := [], used := Map()
+        loop Min(3, cats.Length) {
+            best := 0
+            for j, sc in cats {
+                if used.Has(j)
+                    continue
+                if !best || sc[2] > cats[best][2]
+                    best := j
+            }
+            used[best] := true
+            top.Push(cats[best])
+        }
+        rest := []
+        for j, sc in cats {
+            if !used.Has(j)
+                rest.Push(sc)
+        }
+        rest.Push(this.hsSecs[this.hsSecs.Length])
+        return {top: top, rest: rest, total: HS_LIST.Length, hot: 0}
+    }
+
+    static GridBmp(key) {
+        if !this.gridCache.Has(key) {
+            this.gridc.GetPos(, , &pw, &ph)
+            st := this.gridState
+            st.hot := key
+            st.off := 0
+            hb := Gfx.GridBitmap(pw, ph, st)
+            if !hb
+                return 0
+            this.gridCache[key] := hb
+            this.hsKeep[hb] := true
+        }
+        return this.gridCache[key]
+    }
+
+    static GridDraw() {
+        if !this.gridState
+            return
+        this.gridState.off := this.gridOff
+        if this.gridOff {
+            this.gridState.hot := this.gridHot
+            this.gridc.GetPos(, , &pw, &ph)
+            hb := Gfx.GridBitmap(pw, ph, this.gridState)
+        } else
+            hb := this.GridBmp(this.gridHot)
+        this.gridOff := this.gridState.off
+        if hb
+            this.HsSet(this.gridc, hb)
+    }
+
+    static GridWarm() {
+        if !this.gridState || this.gridOff
+            return
+        loop 3 + this.gridState.rest.Length + 1
+            this.GridBmp(A_Index - 1)
+    }
+
+    static GridAt() {
+        p := UI.CursorIn(this.gridc)
+        this.gridc.GetPos(, , &pw, &ph)
+        s := A_ScreenDPI / 96
+        if p[1] < 0 || p[2] < 0 || p[1] >= pw || p[2] >= ph
+            return 0
+        if p[1] >= pw - 14 * s && this.GridMax() > 0
+            return -1
+        for i, r in Gfx.GridRects(pw, s, this.gridState.rest.Length, this.gridOff) {
+            if p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                return i
+        }
+        return 0
+    }
+
+    static GridHover(hot) {
+        if hot
+            SetTimer(this.gridTimer, 40)
+        else {
+            SetTimer(this.gridTimer, 0)
+            this.gridHot := 0
+            this.GridDraw()
+        }
+    }
+
+    static GridTick() {
+        a := this.GridAt()
+        if a < 0
+            a := 0
+        if a != this.gridHot {
+            this.gridHot := a
+            this.GridDraw()
+        }
+    }
+
+    static GridClick() {
+        if this.Fresh()
+            return
+        a := this.GridAt()
+        if a < 0
+            return
+        if !a
+            return
+        st := this.gridState
+        this.OpenSec(a <= st.top.Length ? st.top[a][1] : st.rest[a - st.top.Length][1])
+    }
+
+    static GridMax() {
+        if !this.gridState || !this.gridc
+            return 0
+        this.gridc.GetPos(, , , &ph)
+        return Max(0, Gfx.GridHeight(A_ScreenDPI / 96, this.gridState.rest.Length) - ph)
+    }
+
+    static GridDrag() {
+        mx := this.GridMax()
+        if mx <= 0
+            return
+        this.gridc.GetPos(, , , &ph)
+        loop {
+            p := UI.CursorIn(this.gridc)
+            this.gridOff := Min(Max(p[2] / ph, 0), 1) * mx
+            this.GridDraw()
+            if !GetKeyState("LButton", "P")
+                break
+            Sleep(15)
+        }
+    }
+
+    static HsItem(idx) => (idx >= 1 && idx <= HS_LIST.Length) ? HS_LIST[idx] : 0
+
+    static HsMatch(it) {
+        if this.hsTerms.Length = 0
+            return true
+        for t in this.hsTerms {
+            if InStr(it.trig, t) || InStr(it.txt, t)
+                return true
+        }
+        return false
+    }
+
+    static Filter(keepOff := false) {
+        q := Trim(this.q.Value)
+        alt := (q = "") ? "" : ConvLayout(q)
+        this.hsTerms := []
+        this.hsAlt := ""
+        if q != ""
+            this.hsTerms.Push(q)
+        if alt != "" && alt != q {
+            this.hsTerms.Push(alt)
+            this.hsAlt := alt
+        }
+
+        pool := []
+        favN := 0
+        for it in HS_LIST {
+            if Cfg.IsFav(it)
+                favN++
+            if this.hsSec = "Избранное" {
+                if !Cfg.IsFav(it)
+                    continue
+            } else if this.hsSec != "" && it.cat != this.hsSec
+                continue
+            if this.HsMatch(it)
+                pool.Push(it)
+        }
+        pool := TrgRankSort(pool, this.hsTerms)
+        last := this.hsSecs[this.hsSecs.Length]
+        if last[2] != favN {
+            last[2] := favN
+            this.gridCache := Map()
+        }
+        this.gridState := this.GridData()
+
+        favIn := 0
+        cnt := Map()
+        for it in pool {
+            if Cfg.IsFav(it)
+                favIn++
+            cnt[it.cat] := cnt.Get(it.cat, 0) + 1
+        }
+        chips := [["Все", pool.Length, "all"]]
+        if favIn > 0 && this.hsSec != "Избранное"
+            chips.Push(["Избранное", favIn, "fav"])
+        if this.hsSec = "" || this.hsSec = "Избранное" {
+            for i, sc in this.hsSecs {
+                if i < this.hsSecs.Length && cnt.Has(sc[1])
+                    chips.Push([sc[1], cnt[sc[1]], sc[1]])
+            }
+        }
+        ok := false
+        for c in chips {
+            if c[3] = this.hsChip
+                ok := true
+        }
+        if !ok
+            this.hsChip := "all"
+        this.hsChipList := chips
+
+        buckets := Map()
+        rowsN := 0
+        for it in pool {
+            if this.hsChip = "fav" && !Cfg.IsFav(it)
+                continue
+            if this.hsChip != "all" && this.hsChip != "fav" && it.cat != this.hsChip
+                continue
+            if !buckets.Has(it.cat)
+                buckets[it.cat] := []
+            buckets[it.cat].Push(it)
+            rowsN++
+        }
+        this.hsRowsN := rowsN
+
+        ents := []
+        y := 8
+        group := (this.hsSec = "" || this.hsSec = "Избранное")
+        for i, sc in this.hsSecs {
+            if i = this.hsSecs.Length || !buckets.Has(sc[1])
+                continue
+            if group {
+                ents.Push({hdr: true, cat: sc[1], n: buckets[sc[1]].Length, y: y, h: 30})
+                y += 30
+            }
+            for it in buckets[sc[1]] {
+                ents.Push({hdr: false, it: it, y: y, h: 55})
+                y += 55
+            }
+        }
+        this.hsEnts := ents
+        this.hsTotal := y + 8
+
+        found := false
+        for e in ents {
+            if !e.hdr && e.it.idx = this.hsSel {
+                found := true
+                break
+            }
+        }
+        if !found {
+            this.hsSel := 0
+            for e in ents {
+                if !e.hdr {
+                    this.hsSel := e.it.idx
+                    break
+                }
+            }
+        }
+        if !keepOff
+            this.hsOff := 0
+        this.hsHot := 0
+        this.hsMode := (this.hsSec != "" || q != "") ? "list" : "grid"
+        this.HsHeadDraw(pool.Length)
+        this.SearchDraw()
+        this.ChipsDraw()
+        this.HsDraw()
+        this.DetDraw()
+        if this.cur = "cheat"
+            this.HsLayout()
+    }
+
+    static HsHeadDraw(n) {
+        back := this.hsMode = "list"
+        title := this.hsSec != "" ? this.hsSec : (back ? "Результаты поиска" : "Памятка")
+        crumb := back ? "Памятка / " title : ""
+        sub := n " " Plural(n, "ответ", "ответа", "ответов") (back ? " · выбери, чтобы скопировать" : " · выбери раздел, чтобы открыть")
+        this.hsHead.GetPos(, , &w, &h)
+        this.hsSub.GetPos(, , &sw, &sh)
+        Gfx.SetImage(this.hsHead, Gfx.TrgHeadBitmap(w, h, {part: "main", back: back, crumb: crumb, title: title}))
+        Gfx.SetImage(this.hsSub, Gfx.TrgHeadBitmap(sw, sh, {part: "sub", sub: sub}))
+    }
+
+    static ChipsDraw() {
+        this.hsChips.GetPos(, , &pw, &ph)
+        sel := 1
+        for i, c in this.hsChipList {
+            if c[3] = this.hsChip
+                sel := i
+        }
+        st := {chips: this.hsChipList, sel: sel, hot: 0, rects: []}
+        Gfx.SetImage(this.hsChips, Gfx.ChipsBitmap(pw, ph, st))
+        this.hsChipRects := st.rects
+    }
+
+    static ChipClick() {
+        if this.Fresh()
+            return
+        p := UI.CursorIn(this.hsChips)
+        for i, r in this.hsChipRects {
+            if p[1] >= r[1] && p[1] < r[1] + r[2] {
+                this.hsChip := this.hsChipList[i][3]
+                this.Filter()
+                return
+            }
+        }
+    }
+
+    static CycleChip(d) {
+        n := this.hsChipList.Length
+        if n < 2
+            return
+        cur := 1
+        for i, c in this.hsChipList {
+            if c[3] = this.hsChip
+                cur := i
+        }
+        this.hsChip := this.hsChipList[Mod(cur - 1 + d + n, n) + 1][3]
+        this.Filter()
+    }
+
+    static MoveSel(d) {
+        ents := this.hsEnts
+        cur := 0
+        for i, e in ents {
+            if !e.hdr && e.it.idx = this.hsSel
+                cur := i
+        }
+        i := cur + d
+        while i >= 1 && i <= ents.Length && ents[i].hdr
+            i += d
+        if i < 1 || i > ents.Length
+            return
+        this.hsSel := ents[i].it.idx
+        s := A_ScreenDPI / 96
+        this.hs.GetPos(, , , &ph)
+        top := ents[i].y * s
+        if i > 1 && ents[i - 1].hdr
+            top -= ents[i - 1].h * s
+        bot := (ents[i].y + ents[i].h) * s
+        if top < this.hsOff
+            this.hsOff := top - 4 * s
+        else if bot > this.hsOff + ph
+            this.hsOff := bot - ph + 6 * s
+        this.HsDraw()
+        this.DetDraw()
+    }
+
+    static DetDraw() {
+        if !this.hsDet
+            return
+        this.hsDet.GetPos(, , &pw, &ph)
+        sel := this.HsItem(this.hsSel)
+        fav := sel ? Cfg.IsFav(sel) : false
+        st := {it: sel, fav: fav, terms: this.hsTerms, text: sel ? Fill(sel.fn ? sel.txt : GenderReply(sel)) : "", alt: sel ? sel.alt : "", showCat: true}
+        Gfx.SetImage(this.hsDet, Gfx.DetBitmap(pw, ph, st))
+        if this.hsFavBtn
+            UI.BtnSet(this.hsFavBtn, fav ? "В избранном" : "Избранное", fav ? "starf" : "star")
+    }
+
+    static CopyTrig() {
+        it := this.HsItem(this.hsSel)
+        if !it
+            return
+        A_Clipboard := it.trig
+        UI.BtnFlash(this.hsCopyBtn, "Скопировано")
+    }
+
+    static FavToggle() {
+        it := this.HsItem(this.hsSel)
+        if !it
+            return
+        Cfg.ToggleFav(it)
+        this.Filter(true)
+    }
+
+    static HsMax() {
+        this.hs.GetPos(, , , &ph)
+        return Max(0, this.hsTotal * (A_ScreenDPI / 96) - ph)
+    }
+
+    static HsSet(ctl, hbm) {
+        h := ctl.Hwnd
+        if !hbm || this.hsShown.Get(h, 0) = hbm
+            return
+        if !(DllCall("GetWindowLongPtrW", "Ptr", h, "Int", -16, "Ptr") & 0x10000000) {
+            old := DllCall("SendMessageW", "Ptr", h, "UInt", 0x172, "Ptr", 0, "Ptr", hbm, "Ptr")
+            this.hsShown[h] := hbm
+            if old && !this.hsKeep.Has(old)
+                DllCall("DeleteObject", "Ptr", old)
+            return
+        }
+        ctl.GetPos(, , &pw, &ph)
+        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 0, "Ptr", 0)
+        old := DllCall("SendMessageW", "Ptr", h, "UInt", 0x172, "Ptr", 0, "Ptr", hbm, "Ptr")
+        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
+        this.hsShown[h] := hbm
+        hdc := DllCall("GetDC", "Ptr", h, "Ptr")
+        mdc := DllCall("CreateCompatibleDC", "Ptr", hdc, "Ptr")
+        prev := DllCall("SelectObject", "Ptr", mdc, "Ptr", hbm, "Ptr")
+        DllCall("BitBlt", "Ptr", hdc, "Int", 0, "Int", 0, "Int", pw, "Int", ph, "Ptr", mdc, "Int", 0, "Int", 0, "UInt", 0xCC0020)
+        DllCall("SelectObject", "Ptr", mdc, "Ptr", prev)
+        DllCall("DeleteDC", "Ptr", mdc)
+        DllCall("ReleaseDC", "Ptr", h, "Ptr", hdc)
+        if old && !this.hsKeep.Has(old)
+            DllCall("DeleteObject", "Ptr", old)
+    }
+
+    static HsDraw() {
+        this.hs.GetPos(, , &pw, &ph)
+        this.hsOff := Min(Max(this.hsOff, 0), this.HsMax())
+        msg := (this.hsSec = "Избранное" && this.hsTerms.Length = 0) ? "В избранном пока пусто" : "Ничего не найдено"
+        st := {ents: this.hsEnts, off: this.hsOff, hot: this.hsHot, sb: this.hsSb, total: this.hsTotal
+            , sel: this.hsSel, terms: this.hsTerms, msg: msg}
+        this.HsSet(this.hs, Gfx.ListBitmap(pw, ph, st))
+    }
+
+    static HsAt() {
+        p := UI.CursorIn(this.hs)
+        this.hs.GetPos(, , &pw, &ph)
+        s := A_ScreenDPI / 96
+        if p[1] < 0 || p[2] < 0 || p[1] >= pw || p[2] >= ph
+            return [0, false, false]
+        if p[1] >= pw - 14 * s && this.HsMax() > 0
+            return [0, true, false]
+        y := p[2] + this.hsOff
+        for i, e in this.hsEnts {
+            if !e.hdr && y >= e.y * s && y < (e.y + e.h - 2) * s && p[1] >= 8 * s && p[1] < pw - 8 * s
+                return [i, false, p[1] >= pw - 8 * s - 40 * s]
+        }
+        return [0, false, false]
+    }
+
+    static HsHover(hot) {
+        if hot
+            SetTimer(this.hsTimer, 40)
+        else {
+            SetTimer(this.hsTimer, 0)
+            this.hsHot := 0
+            this.hsSb := false
+            this.HsDraw()
+        }
+    }
+
+    static HsTick() {
+        a := this.HsAt()
+        if a[1] != this.hsHot || a[2] != this.hsSb {
+            this.hsHot := a[1]
+            this.hsSb := a[2]
+            this.HsDraw()
+        }
+    }
+
+    static HsClick(dbl := false) {
+        if this.Fresh()
+            return
+        a := this.HsAt()
+        if a[2] {
+            this.HsDrag()
+            return
+        }
+        if !a[1]
+            return
+        it := this.hsEnts[a[1]].it
+        this.hsSel := it.idx
+        if a[3] {
+            Cfg.ToggleFav(it)
+            this.Filter(true)
+            return
+        }
+        this.HsDraw()
+        this.DetDraw()
+        if dbl
+            this.CopyTrig()
+    }
+
+    static HsDrag() {
+        mx := this.HsMax()
+        if mx <= 0
+            return
+        this.hs.GetPos(, , , &ph)
+        loop {
+            p := UI.CursorIn(this.hs)
+            this.hsOff := Min(Max(p[2] / ph, 0), 1) * mx
+            this.HsDraw()
+            if !GetKeyState("LButton", "P")
+                break
+            Sleep(15)
+        }
+    }
+
+    static OnWheel(w) {
+        if IconDlg.g
+            return IconDlg.OnWheel(w)
+        if LoginDlg.g
+            return LoginDlg.OnWheel(w)
+        if BindDlg.g
+            return BindDlg.OnWheel(w)
+        if this.g && this.cur = "binds" {
+            MouseGetPos(, , &win)
+            if win != this.g.Hwnd
+                return
+            d := (w >> 16) & 0xFFFF
+            if d >= 0x8000
+                d -= 0x10000
+            this.BindScroll(-Round(d / 120))
+            return 0
+        }
+        if this.g && this.cur = "set" && this.lgCv
+            return this.LgWheel(w)
+        if this.g && this.cur = "trig"
+            return TrgPage.OnWheel(w)
+        if this.g && this.cur = "themes"
+            return ThemePage.OnWheel(w)
+        if this.g && this.cur = "cheat" && this.hsMode = "grid" {
+            MouseGetPos(, , , &ctl, 2)
+            if ctl != this.gridc.Hwnd
+                return
+            d := (w >> 16) & 0xFFFF
+            if d >= 0x8000
+                d -= 0x10000
+            this.gridOff := Min(Max(this.gridOff - d / 120 * 68 * A_ScreenDPI / 96, 0), this.GridMax())
+            this.GridDraw()
+            return 0
+        }
+        if !this.g || !this.hs || this.cur != "cheat" || this.hsMode != "list"
+            return
+        MouseGetPos(, , , &ctl, 2)
+        if ctl != this.hs.Hwnd
+            return
+        d := (w >> 16) & 0xFFFF
+        if d >= 0x8000
+            d -= 0x10000
+        this.hsOff -= d / 120 * 68 * (A_ScreenDPI / 96)
+        this.HsDraw()
+        return 0
+    }
+
+    static Revert(showToast := true) {
+        f := this.f
+        UI.TogSet(f["g1"], Cfg.Gender = 1)
+        UI.TogSet(f["g2"], Cfg.Gender = 2)
+        this.LgReload()
+        this.BindRefresh()
+        loop 16 {
+            if f.Has("k" A_Index)
+                UI.KeySet(f["k" A_Index], Cfg.Keys.Get(A_Index, ""))
+        }
+        UI.KeySet(f["menukey"], Cfg.MenuKey)
+        f["dis"].Value := Cfg.Dis
+        f["gadis"].Value := Cfg.DisGA
+        f["zgadis"].Value := Cfg.DisZGA
+        f["goal"].Value := Cfg.Goal
+        f["fraction"].Value := Cfg.Fraction
+        f["dim"].Value := Cfg.Dimension
+        f["fam"].Value := Cfg.Fam
+        f["settime"].Value := Cfg.SetTime
+        UI.SegSet(f["zone"], Cfg.ZoneMode = 2 ? 2 : 1)
+        f["cmds"].Value := Cfg.CommandsText()
+        f["issueDelay"].Value := Cfg.IssueDelay
+        UI.SegSet(f["clickerEnabled"], Cfg.ClickerEnabled ? 2 : 1)
+        UI.KeySet(f["clickerKey"], Cfg.ClickerKey)
+        f["clickerInterval"].Value := Cfg.ClickerInterval
+        UI.SegSet(f["clickerMode"], Cfg.ClickerMode = "toggle" ? 2 : 1)
+        this.IssCount()
+        this.LoginCount()
+        if showToast
+            Toast("Изменения отменены")
+    }
+
+    static Save() {
+        f := this.f
+        issueDelay := this.ReadIssueDelay()
+        if issueDelay < 0
+            return
+        clickerInterval := Trim(f["clickerInterval"].Value)
+        if !IsInteger(clickerInterval) || Integer(clickerInterval) < 10 || Integer(clickerInterval) > 10000 {
+            Toast("Интервал кликера: от 10 до 10000 мс")
+            return
+        }
+        if UI.SegGet(f["clickerEnabled"]) = 2 && UI.KeyGet(f["clickerKey"]) = "" {
+            Toast("Выберите кнопку кликера")
+            return
+        }
+        ToInt := (v, def) => (RegExReplace(v, "\D") = "" ? def : Integer(RegExReplace(v, "\D")))
+        Cfg.Gender := UI.TogGet(f["g1"]) ? 1 : 2
+        this.LgCommit()
+        loop 16
+            Cfg.Keys[A_Index] := f.Has("k" . A_Index) ? UI.KeyGet(f["k" . A_Index]) : ""
+        Cfg.Dis := Trim(f["dis"].Value)
+        Cfg.DisGA := Trim(f["gadis"].Value)
+        Cfg.DisZGA := Trim(f["zgadis"].Value)
+        Cfg.Goal := Max(1, ToInt(f["goal"].Value, 20))
+        Cfg.Fraction := ToInt(f["fraction"].Value, 7)
+        Cfg.Dimension := ToInt(f["dim"].Value, 222)
+        Cfg.Fam := ToInt(f["fam"].Value, 6)
+        Cfg.SetTime := Trim(f["settime"].Value)
+        Cfg.ZoneMode := UI.SegGet(f["zone"])
+        Cfg.MenuKey := UI.KeyGet(f["menukey"])
+        if Cfg.MenuKey = "" {
+            Cfg.MenuKey := "Insert"
+            UI.KeySet(f["menukey"], "Insert")
+        }
+        Cfg.IssueDelay := issueDelay
+        Cfg.ClickerEnabled := UI.SegGet(f["clickerEnabled"]) = 2
+        Cfg.ClickerKey := UI.KeyGet(f["clickerKey"])
+        Cfg.ClickerInterval := Integer(clickerInterval)
+        Cfg.ClickerMode := UI.SegGet(f["clickerMode"]) = 2 ? "toggle" : "hold"
+        Cfg.Save()
+        Cfg.SaveCommands(f["cmds"].Value)
+        TrgStore.Sync()
+        Binds.Apply()
+        Clicker.Apply()
+        this.SideRefresh()
+        Overlay.Move()
+        Overlay.Update()
+        UI.BtnFlash(this.saveBtn, "Сохранено")
+    }
+}
+
+FitSearchEdit(sf, q, st) {
+    sf.GetPos(&sx, , &sw)
+    q.GetPos(&ex, &ey, , &eh)
+    res := st.HasProp("reserve") ? Round(st.reserve) : Round(70 * A_ScreenDPI / 96)
+    nw := Max(40, sx + sw - res - ex)
+    DllCall("SetWindowPos", "Ptr", q.Hwnd, "Ptr", 0, "Int", ex, "Int", ey, "Int", nw, "Int", eh, "UInt", 0x14)
+}
+
+class TrgPage {
+    static hd := 0, hd2 := 0, bSave := 0, bLoad := 0, bNew := 0, sf := 0, q := 0, cv := 0
+    static qFocus := false, sec := "", filt := "all", off := 0, sel := 0
+    static hot := 0, hotStar := false, hotChip := 0, hotKey := "", st := 0, tm := 0
+    static terms := [], alt := "", cards := [], tiles := [], chipList := [], allN := 0, secN := 0, cue := ""
+
+    static Short(cat) {
+        static m := Map("Ответы игрокам", "Ответы")
+        return m.Get(cat, cat)
+    }
+
+    static Build() {
+        S := Settings
+        g := S.g
+        S.pg := []
+        this.hd := g.Add("Text", "x220 y54 w290 h50 +0xE +0x100 +0x4000000", "")
+        this.hd.OnEvent("Click", (*) => TrgPage.HeadClick())
+        this.hd.OnEvent("DoubleClick", (*) => TrgPage.HeadClick())
+        this.hd2 := g.Add("Text", "x220 y104 w616 h20 +0xE +0x4000000", "")
+        S.pg.Push(this.hd, this.hd2)
+        this.bSave := UI.Btn(g, 516, 62, 104, 32, "Экспорт", () => TrgPage.SaveConfig(), "io", Th.c.bg, "upload")
+        this.bLoad := UI.Btn(g, 628, 62, 104, 32, "Импорт", () => TrgCfg.Open(), "io", Th.c.bg, "download")
+        this.bNew := UI.Btn(g, 740, 62, 96, 32, "Новый", () => TrgPage.NewTrigger(), "p", Th.c.bg, "plus")
+        S.pg.Push(this.bSave, this.bLoad, this.bNew)
+
+        sf := g.Add("Text", "x220 y128 w616 h38 +0xE +0x100", "")
+        UI.ToBack(sf)
+        sf.OnEvent("Click", (*) => TrgPage.SearchClick())
+        sf.OnEvent("DoubleClick", (*) => TrgPage.SearchClick())
+        UI.Font_(g, "s11 norm")
+        q := g.Add("Edit", Format("x{} y128 w{} r1 Background{} c{} -E0x200 -Border", 220 + 44, 500, UI.FIELD, Th.s.hi), "")
+        sf.GetPos(, &fy, , &fh)
+        q.GetPos(&ex, , &ew)
+        eh := UI.TextH(q) + 2
+        DllCall("SetWindowPos", "Ptr", q.Hwnd, "Ptr", 0, "Int", ex, "Int", fy + (fh - eh) // 2, "Int", ew, "Int", eh, "UInt", 0x14)
+        q.OnEvent("Change", (*) => TrgPage.OnQuery())
+        q.OnEvent("Focus", (*) => (TrgPage.qFocus := true, TrgPage.SearchDraw()))
+        q.OnEvent("LoseFocus", (*) => (TrgPage.qFocus := false, TrgPage.SearchDraw()))
+        UI.ToFront(q)
+        this.sf := sf
+        this.q := q
+        S.pg.Push(sf, q)
+
+        cv := g.Add("Text", "x220 y174 w616 h384 +0xE +0x100", "")
+        cv.OnEvent("Click", (*) => TrgPage.CvClick())
+        cv.OnEvent("DoubleClick", (*) => TrgPage.CvClick())
+        this.tm := () => TrgPage.Tick()
+        Hover.Add(cv, "n", "h", "", "", (hot) => TrgPage.CvHover(hot))
+        this.cv := cv
+        S.pg.Push(cv)
+
+        hints := g.Add("Text", Format("x{} y{} w{} h{} +0xE", S.SIDE, S.H - S.STRIP + 1, S.W - S.SIDE, S.STRIP - 1), "")
+        hints.GetPos(, , &hw, &hh)
+        Gfx.SetImage(hints, Gfx.HintsBitmap(hw, hh, "открыть"))
+        S.pg.Push(hints)
+        S.pages["trig"] := S.pg
+
+        HotIf(HotCond("trgKeys", (*) => TrgPage.KeysOK()))
+        Hotkey("Up", (*) => TrgPage.Move(-3), "On")
+        Hotkey("Down", (*) => TrgPage.Move(3), "On")
+        Hotkey("Enter", (*) => TrgPage.Activate(), "On")
+        Hotkey("NumpadEnter", (*) => TrgPage.Activate(), "On")
+        Hotkey("Tab", (*) => TrgPage.CycleChip(1), "On")
+        Hotkey("+Tab", (*) => TrgPage.CycleChip(-1), "On")
+        Hotkey("Escape", (*) => TrgPage.Back(), "On")
+        Hotkey("^f", (*) => TrgPage.FocusSearch(), "On")
+        HotIf(HotCond("trgKeysNoQ", (*) => TrgPage.KeysOK() && !TrgPage.qFocus))
+        Hotkey("Left", (*) => TrgPage.Move(-1), "On")
+        Hotkey("Right", (*) => TrgPage.Move(1), "On")
+        Hotkey("Backspace", (*) => TrgPage.Back(), "On")
+        HotIf()
+        this.Refresh()
+    }
+
+    static KeysOK() => Settings.g && Settings.cur = "trig" && WinActive("ahk_id " Settings.g.Hwnd)
+
+    static ParseTerms() {
+        q := Trim(this.q.Value)
+        this.terms := []
+        this.alt := ""
+        if q != "" {
+            this.terms.Push(q)
+            a := ConvLayout(q)
+            if a != "" && a !== q {
+                this.terms.Push(a)
+                this.alt := a
+            }
+        }
+    }
+
+    static Match(it) {
+        if this.terms.Length = 0
+            return true
+        for t in this.terms {
+            if InStr(it.trig, t) || InStr(it.txt, t) || InStr(it.cat, t)
+                return true
+        }
+        return false
+    }
+
+    static InSec(it) {
+        if this.sec = "*"
+            return true
+        if this.sec = "Избранное"
+            return Cfg.IsFav(it)
+        return it.cat = this.sec
+    }
+
+    static BuildTiles() {
+        cnt := Map()
+        order := []
+        favN := 0
+        for it in TrgStore.All {
+            if !cnt.Has(it.cat) {
+                cnt[it.cat] := 0
+                order.Push(it.cat)
+            }
+            cnt[it.cat] += 1
+            if Cfg.IsFav(it)
+                favN += 1
+        }
+        list := []
+        for cat in order
+            list.Push([cat, cnt[cat]])
+        loop list.Length - 1 {
+            i := A_Index + 1
+            v := list[i]
+            j := i - 1
+            while j >= 1 && list[j][2] < v[2] {
+                list[j + 1] := list[j]
+                j -= 1
+            }
+            list[j + 1] := v
+        }
+        list.Push(["Избранное", favN])
+        this.tiles := list
+    }
+
+    static BuildCards() {
+        pool := []
+        secN := 0
+        for it in TrgStore.All {
+            if !this.InSec(it)
+                continue
+            secN += 1
+            if this.Match(it)
+                pool.Push(it)
+        }
+        rec := Map()
+        for i, k in Cfg.Recent
+            rec[k] := i
+        nFav := 0
+        nRec := 0
+        out := []
+        for it in pool {
+            f := Cfg.IsFav(it)
+            r := rec.Has(it.cat "|" it.trig)
+            if f
+                nFav += 1
+            if r
+                nRec += 1
+            if this.filt = "all" || (this.filt = "fav" && f) || (this.filt = "rec" && r)
+                out.Push(it)
+        }
+        if this.filt != "rec"
+            out := TrgRankSort(out, this.terms)
+        if this.filt = "rec" {
+            loop out.Length - 1 {
+                i := A_Index + 1
+                v := out[i]
+                kv := rec[v.cat "|" v.trig]
+                j := i - 1
+                while j >= 1 && rec[out[j].cat "|" out[j].trig] > kv {
+                    out[j + 1] := out[j]
+                    j -= 1
+                }
+                out[j + 1] := v
+            }
+        }
+        this.chipList := [["Все", pool.Length, "all"], ["Избранное", nFav, "fav"], ["Недавние", nRec, "rec"]]
+        this.cards := out
+        this.allN := pool.Length
+        this.secN := secN
+    }
+
+    static Refresh(keepOff := false) {
+        if !this.cv
+            return
+        this.ParseTerms()
+        if !keepOff
+            this.off := 0
+        if this.sec = ""
+            this.BuildTiles()
+        else
+            this.BuildCards()
+        n := (this.sec = "") ? this.tiles.Length : this.cards.Length + 1
+        if this.sel > n
+            this.sel := 0
+        cue := (this.sec = "" || this.sec = "*") ? "Поиск по триггеру и тексту…" : "Поиск в разделе «" this.Short(this.sec) "»…"
+        if cue != this.cue {
+            this.cue := cue
+            SendMessage(0x1501, 1, StrPtr(cue), this.q)
+        }
+        this.HeadDraw()
+        this.SearchDraw()
+        this.Draw()
+    }
+
+    static HeadDraw() {
+        this.hd.GetPos(, , &pw, &ph)
+        this.hd2.GetPos(, , &pw2, &ph2)
+        if this.sec = "" {
+            n := TrgStore.All.Length
+            st := {part: "main", back: false, crumb: "", title: "Триггеры"
+                , sub: n " " Plural(n, "триггер", "триггера", "триггеров") " · выбери раздел, чтобы изменить"}
+        } else {
+            n := this.allN
+            srch := (this.sec = "*")
+            st := {part: "main", back: true, crumb: "Триггеры / " (srch ? "Поиск" : this.sec), title: srch ? "Результаты поиска" : this.sec
+                , sub: n " " Plural(n, "триггер", "триггера", "триггеров") " · выбери, чтобы изменить"}
+        }
+        Gfx.SetImage(this.hd, Gfx.TrgHeadBitmap(pw, ph, st))
+        Gfx.SetImage(this.hd2, Gfx.TrgHeadBitmap(pw2, ph2, {part: "sub", sub: st.sub}))
+        for b in [this.bSave, this.bLoad, this.bNew]
+            UI.BtnDraw(b)
+    }
+
+    static SearchDraw() {
+        this.sf.GetPos(, , &pw, &ph)
+        cnt := (this.sec = "" || this.sec = "*") ? TrgStore.All.Length : this.secN
+        st := {focus: this.qFocus, count: cnt, text: this.q.Value, alt: this.alt}
+        Gfx.SetImage(this.sf, Gfx.SearchBitmap(pw, ph, st))
+        FitSearchEdit(this.sf, this.q, st)
+        this.q.Redraw()
+    }
+
+    static Draw() {
+        this.cv.GetPos(, , &pw, &ph)
+        st := {}
+        if this.sec = "" {
+            st.mode := "tiles"
+            st.tiles := this.tiles
+        } else {
+            st.mode := "cards"
+            st.cards := this.cards
+            st.chips := this.chipList
+            sel := 1
+            for i, c in this.chipList {
+                if c[3] = this.filt
+                    sel := i
+            }
+            st.chipSel := sel
+            st.all := this.allN
+            st.favs := Cfg.Favs
+        }
+        st.off := this.off
+        st.hot := this.hot
+        st.sel := this.sel
+        st.hotStar := this.hotStar
+        st.hotChip := this.hotChip
+        hb := Gfx.TrgBitmap(pw, ph, st)
+        this.off := st.off
+        this.st := st
+        Gfx.SetImage(this.cv, hb)
+    }
+
+    static At() {
+        st := this.st
+        if !st
+            return [0, ""]
+        p := UI.CursorIn(this.cv)
+        this.cv.GetPos(, , &pw, &ph)
+        if p[1] < 0 || p[2] < 0 || p[1] >= pw || p[2] >= ph
+            return [0, ""]
+        if st.mode = "cards" {
+            for i, r in st.chipRects {
+                if p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                    return [i, "chip"]
+            }
+            if p[2] < 38 * (A_ScreenDPI / 96)
+                return [0, ""]
+            for i, r in st.stars {
+                if r && p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                    return [i, "star"]
+            }
+        }
+        for i, r in st.rects {
+            if p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                return [i, "item"]
+        }
+        return [0, ""]
+    }
+
+    static CvHover(hot) {
+        if hot
+            SetTimer(this.tm, 40)
+        else {
+            SetTimer(this.tm, 0)
+            this.hot := 0
+            this.hotChip := 0
+            this.hotStar := false
+            this.hotKey := ""
+            this.Draw()
+        }
+    }
+
+    static Tick() {
+        a := this.At()
+        key := a[1] "|" a[2]
+        if key = this.hotKey
+            return
+        this.hotKey := key
+        this.hot := (a[2] = "chip") ? 0 : a[1]
+        this.hotChip := (a[2] = "chip") ? a[1] : 0
+        this.hotStar := (a[2] = "star")
+        this.Draw()
+    }
+
+
+    static CvClick() {
+        a := this.At()
+        i := a[1]
+        switch a[2] {
+        case "chip":
+            this.filt := this.chipList[i][3]
+            this.sel := 0
+            this.Refresh()
+        case "star":
+            this.ToggleFav(this.cards[i])
+        case "item":
+            this.sel := i
+            this.Open(i)
+        }
+    }
+
+    static Open(i) {
+        if this.sec = "" {
+            if i >= 1 && i <= this.tiles.Length
+                this.OpenSec(this.tiles[i][1])
+        } else if i > this.cards.Length
+            this.NewTrigger()
+        else
+            TrgDlg.Open("edit", this.cards[i])
+    }
+
+    static OpenSec(cat) {
+        this.q.Value := ""
+        this.sec := cat
+        this.filt := "all"
+        this.sel := 0
+        this.hot := 0
+        this.Refresh()
+    }
+
+    static GoRoot() {
+        this.q.Value := ""
+        this.sec := ""
+        this.filt := "all"
+        this.sel := 0
+        this.hot := 0
+        this.Refresh()
+    }
+
+    static Back() {
+        if Trim(this.q.Value) != "" {
+            this.q.Value := ""
+            this.OnQuery()
+            return
+        }
+        if this.sec != ""
+            this.GoRoot()
+    }
+
+    static HeadClick() {
+        if this.sec = ""
+            return
+        p := UI.CursorIn(this.hd)
+        if p[1] < 300 * (A_ScreenDPI / 96)
+            this.GoRoot()
+    }
+
+    static OnQuery() {
+        q := Trim(this.q.Value)
+        if q != "" && this.sec = ""
+            this.sec := "*"
+        else if q = "" && this.sec = "*"
+            this.sec := ""
+        this.sel := 0
+        this.Refresh()
+    }
+
+    static Activate() {
+        n := (this.sec = "") ? this.tiles.Length : this.cards.Length + 1
+        if n = 0
+            return
+        if this.sel = 0
+            this.sel := 1
+        this.Open(this.sel)
+    }
+
+    static Move(d) {
+        n := (this.sec = "") ? this.tiles.Length : this.cards.Length + 1
+        if n = 0
+            return
+        if this.sel = 0
+            this.sel := 1
+        else
+            this.sel := Min(n, Max(1, this.sel + d))
+        this.ScrollTo(this.sel)
+        this.Draw()
+    }
+
+    static ScrollTo(i) {
+        s := A_ScreenDPI / 96
+        this.cv.GetPos(, , , &ph)
+        if this.sec = "" {
+            y := 30 * s + ((i - 1) // 3) * 96 * s
+            h := 82 * s
+            vt := 30 * s
+        } else {
+            y := 44 * s + ((i - 1) // 3) * 142 * s
+            h := 128 * s
+            vt := 44 * s
+        }
+        if y - this.off < vt
+            this.off := y - vt
+        else if y + h - this.off > ph - 6 * s
+            this.off := y + h - ph + 6 * s
+    }
+
+    static CycleChip(d) {
+        if this.sec = ""
+            return
+        i := 1
+        for k, c in this.chipList {
+            if c[3] = this.filt
+                i := k
+        }
+        i := Mod(i - 1 + d + this.chipList.Length, this.chipList.Length) + 1
+        this.filt := this.chipList[i][3]
+        this.sel := 0
+        this.Refresh()
+    }
+
+    static FocusSearch() {
+        this.q.Focus()
+        DllCall("SendMessageW", "Ptr", this.q.Hwnd, "UInt", 0xB1, "Ptr", 0, "Ptr", -1)
+    }
+
+    static SearchClick() {
+        p := UI.CursorIn(this.sf)
+        this.sf.GetPos(, , &pw)
+        if this.q.Value != "" && p[1] >= pw - 46 * (A_ScreenDPI / 96) {
+            this.q.Value := ""
+            this.OnQuery()
+            this.q.Focus()
+            return
+        }
+        this.q.Focus()
+    }
+
+    static NewTrigger() {
+        cat := (this.sec = "" || this.sec = "*" || this.sec = "Избранное") ? "" : this.sec
+        TrgDlg.Open("new", 0, cat)
+    }
+
+    static ToggleFav(it) {
+        Cfg.ToggleFav(it)
+        Settings.HsRefresh()
+        this.Refresh(true)
+    }
+
+    static OnWheel(w) {
+        if !this.cv
+            return
+        MouseGetPos(, , , &ctl, 2)
+        if ctl != this.cv.Hwnd
+            return
+        d := (w >> 16) & 0xFFFF
+        if d >= 0x8000
+            d -= 0x10000
+        this.off -= d / 120 * 70 * (A_ScreenDPI / 96)
+        this.Draw()
+        return 0
+    }
+
+    static OnShow() {
+        if !this.cv
+            return
+        DllCall("SetFocus", "Ptr", Settings.g.Hwnd)
+        this.Refresh(true)
+    }
+
+    static ExportJson() {
+        out := '{`n  "app": "MJBinder",`n  "version": 1,`n  "triggers": [`n'
+        n := TrgStore.All.Length
+        for i, it in TrgStore.All {
+            out .= '    {"cat": ' Json.Q(it.cat) ', "trig": ' Json.Q(it.trig) ', "txt": ' Json.Q(it.txt) ', "female": ' Json.Q(it.female)
+                . ', "custom": ' (it.custom ? "true" : "false") ', "off": ' (it.off ? "true" : "false")
+                . ', "fav": ' (Cfg.IsFav(it) ? "true" : "false")
+                . ', "ocat": ' Json.Q(it.o.cat) ', "otrig": ' Json.Q(it.o.trig)
+                . ', "fn": ' (it.fn ? "true" : "false") "}" (i < n ? "," : "") "`n"
+        }
+        return out "  ]`n}`n"
+    }
+
+    static SaveConfig() {
+        Settings.g.Opt("+OwnDialogs")
+        f := FileSelect("S16", A_Desktop "\config_triggers.json", "Сохранить конфиг триггеров", "Конфиг (*.json)")
+        if f = ""
+            return
+        if !RegExMatch(f, "i)\.json$")
+            f .= ".json"
+        try {
+            WriteTextFile(f, this.ExportJson(), "UTF-8-RAW")
+            Toast("Конфиг сохранён: " TrgStore.All.Length " " Plural(TrgStore.All.Length, "триггер", "триггера", "триггеров"))
+        } catch {
+            Toast("Не удалось сохранить файл")
+        }
+    }
+
+    static ParseConfig(path) {
+        data := Json.Parse(FileRead(path, "UTF-8"))
+        list := (data is Map) ? data.Get("triggers", "") : data
+        if !(list is Array)
+            throw Error("нет списка triggers")
+        out := []
+        for e in list {
+            if !(e is Map)
+                continue
+            trig := Trim(String(e.Get("trig", "")))
+            cat := Trim(String(e.Get("cat", "")))
+            if trig = "" || cat = "" || cat = "Избранное" || RegExMatch(trig, "\s")
+                continue
+            out.Push({cat: cat, trig: trig, txt: String(e.Get("txt", "")), female: String(e.Get("female", "")), custom: e.Get("custom", true) ? true : false
+                , off: e.Get("off", false) ? true : false, fav: e.Get("fav", false) ? true : false
+                , ocat: String(e.Get("ocat", "")), otrig: String(e.Get("otrig", ""))})
+        }
+        return out
+    }
+
+    static Import(list, replace) {
+        added := 0
+        upd := 0
+        skip := 0
+        TrgStore.hold := true
+        try {
+            if replace
+                this.ImportReplace(list, &added, &upd)
+            else
+                this.ImportMerge(list, &added, &skip)
+        } finally {
+            TrgStore.hold := false
+        }
+        TrgStore.Reindex()
+        TrgStore.Save()
+        Cfg.SaveFavs()
+        Settings.HsRefresh()
+        this.sec := ""
+        this.Refresh()
+        return [added, upd, skip]
+    }
+
+    static ImportMerge(list, &added, &skip) {
+        for e in list {
+            if TrgStore.Find(e.trig) {
+                skip += 1
+                continue
+            }
+            it := TrgStore.NewCustom(e.cat, e.trig, e.txt, e.female)
+            if e.off
+                TrgStore.SetOff(it, true)
+            if e.fav
+                Cfg.Favs[e.cat "|" e.trig] := true
+            added += 1
+        }
+    }
+
+    static ImportReplace(list, &added, &upd) {
+        for it in TrgStore.All.Clone() {
+            if it.custom
+                TrgStore.Remove(it)
+        }
+        Cfg.Favs := Map()
+        built := Map()
+        for it in TrgStore.All
+            built[it.o.cat "|" it.o.trig] := it
+        used := Map()
+        for e in list {
+            key := (e.ocat != "" ? e.ocat : e.cat) "|" (e.otrig != "" ? e.otrig : e.trig)
+            it := (!e.custom && built.Has(key) && !used.Has(key)) ? built[key] : 0
+            if it {
+                used[key] := true
+                if it.live && InStr(e.txt, "+ Enter +")
+                    e.txt := it.txt
+                if e.cat != it.cat || e.trig != it.trig || e.female != it.female || ((!it.fn || it.live) && e.txt != it.txt)
+                    TrgStore.Apply(it, e.cat, e.trig, e.txt, e.female)
+                TrgStore.SetOff(it, e.off)
+                upd += 1
+                if e.fav
+                    Cfg.Favs[it.cat "|" it.trig] := true
+            } else {
+                ni := TrgStore.NewCustom(e.cat, e.trig, e.txt, e.female)
+                if e.off
+                    TrgStore.SetOff(ni, true)
+                if e.fav
+                    Cfg.Favs[e.cat "|" e.trig] := true
+                added += 1
+            }
+        }
+        for key, it in built {
+            if !used.Has(key) && !it.off
+                TrgStore.SetOff(it, true)
+        }
+    }
+}
+
+class CatMenu {
+    static W := 236, ROW_H := 36, PAD := 8, SEP_H := 11
+    static g := 0, owner := 0, rows := [], rowMap := Map(), items := [], sel := 0, lastMouse := 0
+    static visible := false, timerFn := 0, lastClose := 0, shownAt := 0, inited := false
+
+    static IsActive() => this.visible && this.g && WinActive("ahk_id " this.g.Hwnd)
+
+    static Init() {
+        if this.inited
+            return
+        this.inited := true
+        HotIf(HotCond("catMenuKeys", (*) => CatMenu.IsActive()))
+        Hotkey("Up", (*) => CatMenu.Move(-1), "On")
+        Hotkey("Down", (*) => CatMenu.Move(1), "On")
+        Hotkey("Enter", (*) => CatMenu.Pick(CatMenu.sel), "On")
+        Hotkey("NumpadEnter", (*) => CatMenu.Pick(CatMenu.sel), "On")
+        Hotkey("Escape", (*) => CatMenu.Hide(), "On")
+        HotIf()
+    }
+
+    static Show(owner, ctl, items) {
+        if this.visible {
+            this.Hide()
+            return
+        }
+        if A_TickCount - this.lastClose < 250
+            return
+        this.Init()
+        this.owner := owner
+        this.items := items
+        sc := A_ScreenDPI / 96
+        W := this.W
+        n := items.Length
+        sep := 0
+        for it in items {
+            if it.HasOwnProp("sep") && it.sep
+                sep += 1
+        }
+        ctl.GetPos(&cx, &cy, &cw, &ch)
+        pt := Buffer(8, 0)
+        NumPut("Int", cx + cw, pt, 0)
+        NumPut("Int", cy + ch + Round(4 * sc), pt, 4)
+        DllCall("ClientToScreen", "Ptr", owner.Hwnd, "Ptr", pt)
+        ax := NumGet(pt, 0, "Int") - Round(W * sc)
+        ay := NumGet(pt, 4, "Int")
+
+        availH := 600
+        loop MonitorGetCount() {
+            MonitorGetWorkArea(A_Index, &l, &t, &r, &b)
+            if ax + Round(W * sc / 2) >= l && ax + Round(W * sc / 2) < r {
+                availH := (b - ay - 12) / sc
+                ax := Max(l + 6, Min(ax, r - Round(W * sc) - 6))
+                break
+            }
+        }
+        rowH := Min(this.ROW_H, Floor((availH - this.PAD * 2 - sep * this.SEP_H) / n))
+        rowH := Max(rowH, 26)
+        this.rowH := rowH
+        totalH := this.PAD * 2 + n * rowH + sep * this.SEP_H
+
+        g := Gui("+AlwaysOnTop -Caption +Border +ToolWindow +Owner" owner.Hwnd)
+        g.BackColor := UI.SIDEBG
+        g.MarginX := 0, g.MarginY := 0
+        this.rows := [], this.rowMap := Map()
+        y := this.PAD
+        for i, it in items {
+            if it.HasOwnProp("sep") && it.sep {
+                g.Add("Text", Format("x16 y{} w{} h1 Background{}", y + 5, W - 32, Th.s.line0), "")
+                y += this.SEP_H
+            }
+            r := g.Add("Text", Format("x8 y{} w{} h{} +0xE +0x100", y, W - 16, rowH - 2), "")
+            r.OnEvent("Click", CatMenu.Pick.Bind(CatMenu, i))
+            r.OnEvent("DoubleClick", CatMenu.Pick.Bind(CatMenu, i))
+            this.rows.Push(r)
+            this.rowMap[r.Hwnd] := i
+            y += rowH
+        }
+        this.g := g
+        this.sel := 0
+        for i, it in items {
+            if it.on {
+                this.sel := i
+                break
+            }
+        }
+        loop n
+            this.Paint(A_Index)
+        UI.Frame(g)
+        g.OnEvent("Escape", (*) => CatMenu.Hide())
+        this.lastMouse := 0
+        this.visible := true
+        this.shownAt := A_TickCount
+        g.Show("x" ax " y" ay " w" W " h" totalH)
+        if !this.timerFn
+            this.timerFn := () => CatMenu.Tick()
+        SetTimer(this.timerFn, 15)
+    }
+
+    static Paint(i) {
+        try {
+            it := this.items[i]
+            r := this.rows[i]
+            r.GetPos(, , &pw, &ph)
+            Gfx.SetImage(r, Gfx.PopRowBitmap(pw, ph, it.ic, it.tx, "", false, it.on, i = this.sel))
+        }
+    }
+
+    static Select(i) {
+        if i = this.sel
+            return
+        old := this.sel
+        this.sel := i
+        if old
+            this.Paint(old)
+        if i
+            this.Paint(i)
+    }
+
+    static Move(d) {
+        n := this.items.Length
+        i := this.sel ? this.sel + d : (d > 0 ? 1 : n)
+        i := (i < 1) ? n : (i > n ? 1 : i)
+        this.Select(i)
+    }
+
+    static Pick(i, *) {
+        if i < 1 || i > this.items.Length
+            return
+        fn := this.items[i].fn
+        owner := this.owner
+        this.Hide(false)
+        try WinActivate("ahk_id " owner.Hwnd)
+        fn()
+    }
+
+    static Hide(refocus := true) {
+        if !this.visible
+            return
+        this.visible := false
+        this.lastClose := A_TickCount
+        if this.timerFn
+            SetTimer(this.timerFn, 0)
+        g := this.g
+        this.g := 0
+        if g {
+            try g.Destroy()
+        }
+        if refocus && this.owner {
+            try WinActivate("ahk_id " this.owner.Hwnd)
+        }
+    }
+
+    static Tick() {
+        if !this.visible || !this.g
+            return
+        if A_TickCount - this.shownAt > 300 && !WinActive("ahk_id " this.g.Hwnd) {
+            this.Hide(false)
+            return
+        }
+        MouseGetPos(, , , &ctl, 2)
+        idx := this.rowMap.Get(ctl, 0)
+        if idx != this.lastMouse {
+            this.lastMouse := idx
+            if idx
+                this.Select(idx)
+        }
+    }
+}
+
+class TrgDlg {
+    static g := 0, mode := "new", it := 0, f := Map(), catBtn := 0, catv := "", cap := 0, fav := 0, altLabel := 0
+    static bDel := 0, confirm := false, cfTimer := 0, lastClick := 0, genderBtn := 0
+    static viewGender := 1, maleText := "", femaleText := "", maleDirty := false, femaleDirty := false, switching := false
+
+    static Open(mode, it := 0, cat := "") {
+        this.Close(false)
+        S := Settings
+        isNew := (mode = "new")
+        this.mode := mode
+        this.it := it
+        this.confirm := false
+        this.viewGender := Cfg.Gender
+        this.maleText := isNew ? "" : it.txt
+        this.femaleText := isNew ? "" : (it.female != "" ? it.female : GenderDraft(it.txt, 2))
+        this.maleDirty := !isNew
+        this.femaleDirty := !isNew && it.female != ""
+        g := Gui("-Caption +Border +Owner" S.g.Hwnd)
+        g.BackColor := Th.s.card
+        g.MarginX := 0, g.MarginY := 0
+        W := 430
+        H := 440
+        this.g := g
+        UI.Label(g, 24, 18, 320, 34, isNew ? "Новый триггер" : "Изменить триггер", Th.s.hi, "s14 bold", Th.s.card)
+        UI.Btn(g, W - 52, 20, 28, 28, "", () => TrgDlg.Close(), "ghost", Th.c.card, "close")
+
+        UI.Label(g, 24, 68, 160, 20, "Триггер", Th.s.dim, "s10 norm", Th.s.card)
+        e1 := UI.Input(g, 24, 92, 182, 38, isNew ? "" : it.trig, "", false, Th.c.card)
+        e1.edit.Move(, , 84)
+        this.f["trig"] := e1.edit
+        UI.Font_(g, "s9 norm", Th.s.dim)
+        this.altLabel := g.Add("Text", "x126 y98 w68 h26 Right +0x200 +0x100 Background" UI.FIELD, "")
+        this.altLabel.OnEvent("Click", (*) => e1.edit.Focus())
+        UI.ToFront(this.altLabel)
+        e1.edit.OnEvent("Change", (*) => TrgDlg.UpdateAlt())
+        this.UpdateAlt()
+        SendMessage(0x1501, 1, StrPtr(".например"), e1.edit)
+
+        UI.Label(g, 224, 68, 160, 20, "Раздел", Th.s.dim, "s10 norm", Th.s.card)
+        this.catv := isNew ? cat : it.cat
+        this.catBtn := UI.Btn(g, 224, 92, 182, 38, this.catv != "" ? this.catv : "Выбери раздел"
+            , () => TrgDlg.PickCat(), "sel", Th.c.card, this.catv != "" ? "" : "ph")
+
+        UI.Label(g, 24, 146, 200, 20, "Полный текст", Th.s.dim, "s10 norm", Th.s.card)
+        e2 := UI.Input(g, 24, 168, 382, 124, this.viewGender = 2 ? this.femaleText : this.maleText, "Multi +VScroll", true, Th.c.card)
+        UI.Dark(e2.edit)
+        if !isNew && it.fn && !it.live
+            e2.edit.Opt("+ReadOnly")
+        this.f["txt"] := e2.edit
+        e2.edit.OnEvent("Change", (*) => TrgDlg.TextChanged())
+        this.cap := UI.Label(g, 24, 298, 382, 20, "", Th.s.dim, "s9 norm", Th.s.card)
+
+        this.fav := UI.Toggle(g, 24, 326, 182, 36, "Добавить в избранное", !isNew && Cfg.IsFav(it), Th.c.card)
+        UI.TogStyle[this.fav.Hwnd] := "check"
+        UI.TogDraw(this.fav)
+        if isNew || !it.fn
+            this.genderBtn := UI.Btn(g, 216, 326, 190, 36, this.viewGender = 1 ? "В женском роде" : "В мужском роде"
+                , () => TrgDlg.SwitchGender(), "g", Th.c.card)
+        else
+            this.genderBtn := 0
+
+        main := isNew ? "Создать триггер" : (it.off ? "Включить" : "Сохранить")
+        btns := [[main, () => TrgDlg.Submit(), "p"], ["Отмена", () => TrgDlg.Close(), "g"]]
+        if !isNew {
+            if !it.custom && (it.edited || it.female != "")
+                btns.Push(["Сбросить", () => TrgDlg.Act("reset"), "g"])
+            if !it.custom && !it.off
+                btns.Push(["Отключить", () => TrgDlg.Act("off"), "g"])
+            if it.custom
+                btns.Push(["Удалить", () => TrgDlg.Act("del"), "g"])
+        }
+        gap := 8
+        bw := Floor((382 - gap * (btns.Length - 1)) / btns.Length)
+        for i, d in btns {
+            b := UI.Btn(g, 24 + (i - 1) * (bw + gap), 380, bw, 40, d[1], d[2], d[3], Th.c.card)
+            if d[1] = "Удалить" {
+                this.bDel := b
+                this.cfTimer := () => TrgDlg.ConfirmOff()
+            }
+        }
+        this.Count()
+        UI.ApplyZ(g)
+        UI.Frame(g)
+        g.OnEvent("Escape", (*) => TrgDlg.Close())
+        g.OnEvent("Close", (*) => TrgDlg.Close())
+        Hover.Start(g)
+        S.g.GetPos(&sx, &sy, &sw, &sh)
+        sc := A_ScreenDPI / 96
+        S.g.Opt("+Disabled")
+        g.Show(Format("w{} h{} x{} y{}", W, H, sx + Round((sw - W * sc) / 2), sy + Round((sh - H * sc) / 2)))
+        (isNew ? e1.edit : e2.edit).Focus()
+    }
+
+    static PickCat() {
+        items := []
+        for c in TrgStore.Cats() {
+            if c != "Избранное"
+                items.Push({tx: c, ic: HsCatIcon(c), on: (c = this.catv), fn: TrgDlg.SetCat.Bind(TrgDlg, c)})
+        }
+        items.Push({tx: "Новый раздел…", ic: "plus", on: false, sep: true, fn: (*) => TrgDlg.NewCat()})
+        CatMenu.Show(this.g, this.catBtn, items)
+    }
+
+    static SetCat(n) {
+        this.catv := n
+        UI.BtnSet(this.catBtn, n, "", "sel")
+    }
+
+    static NewCat() {
+        this.g.Opt("+OwnDialogs")
+        r := InputBox("Название нового раздела", "Новый раздел", "w300 h130")
+        if r.Result = "OK" && Trim(r.Value) != ""
+            this.SetCat(Trim(r.Value))
+    }
+
+    static Count() {
+        n := StrLen(this.f["txt"].Value)
+        this.cap.Text := "Длина " n " " Plural(n, "символ", "символа", "символов") " · Раскладка определяется автоматически"
+    }
+
+    static UpdateAlt() {
+        trig := Trim(this.f["trig"].Value)
+        alt := trig = "" ? "" : ConvLayout(trig)
+        this.altLabel.Text := alt = trig ? "" : alt
+    }
+
+    static TextChanged() {
+        if this.switching
+            return
+        if this.viewGender = 1 {
+            this.maleText := this.f["txt"].Value
+            this.maleDirty := true
+        } else {
+            this.femaleText := this.f["txt"].Value
+            this.femaleDirty := true
+        }
+        this.Count()
+    }
+
+    static SwitchGender() {
+        next := 3 - this.viewGender
+        if next = 2 && !this.femaleDirty
+            this.femaleText := GenderDraft(this.maleText, 2)
+        if next = 1 && !this.maleDirty
+            this.maleText := GenderDraft(this.femaleText, 1)
+        this.viewGender := next
+        this.switching := true
+        this.f["txt"].Value := next = 2 ? this.femaleText : this.maleText
+        this.switching := false
+        UI.BtnSet(this.genderBtn, next = 1 ? "В женском роде" : "В мужском роде", "", next != Cfg.Gender ? "p" : "g")
+        this.Count()
+    }
+
+    static Close(refocus := true) {
+        if !this.g
+            return
+        CatMenu.Hide(false)
+        g := this.g
+        this.g := 0
+        this.bDel := 0
+        this.altLabel := 0
+        Hover.Stop(g)
+        Hover.RemoveGui(g)
+        try Settings.g.Opt("-Disabled")
+        try g.Destroy()
+        if refocus
+            try WinActivate("ahk_id " Settings.g.Hwnd)
+    }
+
+    static Collect(it) {
+        trig := Trim(this.f["trig"].Value)
+        txt := RegExReplace(this.maleText, "\R+", " ")
+        female := this.femaleDirty ? RegExReplace(this.femaleText, "\R+", " ") : ""
+        if this.viewGender = 2 && this.femaleDirty && !this.maleDirty
+            txt := GenderDraft(female, 1)
+        cat := Trim(this.catv)
+        if trig = "" {
+            Toast("Введите триггер")
+            return 0
+        }
+        if StrLen(trig) > 40 {
+            Toast("Триггер — не длиннее 40 символов")
+            return 0
+        }
+        if RegExMatch(trig, "\s") {
+            Toast("В триггере не должно быть пробелов")
+            return 0
+        }
+        if cat = "" {
+            Toast("Выбери раздел")
+            return 0
+        }
+        if StrLen(cat) > 40 || cat = "Избранное" {
+            Toast("Недопустимое название раздела")
+            return 0
+        }
+        if !(it && it.fn && !it.live) && (Trim(txt) = "" || (this.femaleDirty && Trim(female) = "")) {
+            Toast("Введите текст")
+            return 0
+        }
+        c := TrgStore.Find(trig, it ? it.uid : 0)
+        if c {
+            Toast("Триггер уже занят (" c.cat ")")
+            return 0
+        }
+        return {cat: cat, trig: trig, txt: txt, female: female}
+    }
+
+    static Submit() {
+        if A_TickCount - this.lastClick < 450
+            return
+        this.lastClick := A_TickCount
+        it := this.it
+        if this.mode = "new" {
+            o := this.Collect(0)
+            if !o
+                return
+            ni := TrgStore.AddNew(o.cat, o.trig, o.txt, o.female)
+            if UI.TogGet(this.fav) {
+                Cfg.Favs[ni.cat "|" ni.trig] := true
+                Cfg.SaveFavs()
+            }
+            Cfg.PushRecent(ni)
+            this.Finish("Триггер создан")
+            return
+        }
+        o := this.Collect(it)
+        if !o
+            return
+        TrgStore.Apply(it, o.cat, o.trig, o.txt, o.female)
+        if it.off && !TrgStore.SetOff(it, false)
+            return
+        if (UI.TogGet(this.fav) ? true : false) != (Cfg.IsFav(it) ? true : false)
+            Cfg.ToggleFav(it)
+        Cfg.PushRecent(it)
+        this.Finish("Сохранено")
+    }
+
+    static Act(kind) {
+        it := this.it
+        switch kind {
+        case "reset":
+            if TrgStore.Reset(it)
+                this.Finish("Сброшено")
+        case "off":
+            TrgStore.SetOff(it, true)
+            this.Finish("Отключено")
+        case "del":
+            if !this.confirm {
+                this.confirm := true
+                UI.BtnSet(this.bDel, "Точно?", "", "d")
+                SetTimer(this.cfTimer, -2500)
+                return
+            }
+            TrgStore.Remove(it)
+            this.Finish("Триггер удалён")
+        }
+    }
+
+    static ConfirmOff() {
+        if this.confirm && this.g && this.bDel {
+            this.confirm := false
+            UI.BtnSet(this.bDel, "Удалить", "", "g")
+        }
+    }
+
+    static Finish(msg) {
+        this.Close()
+        Settings.HsRefresh()
+        TrgPage.Refresh(true)
+        Toast(msg)
+    }
+}
+
+class TrgCfg {
+    static g := 0, drop := 0, row := 0, rGrp := [], rRep := 0, bGo := 0
+    static file := "", cnt := 0, data := 0, hot := false, sure := false, lastClick := 0
+
+    static Open() {
+        this.Close(false)
+        S := Settings
+        this.file := ""
+        this.cnt := 0
+        this.data := 0
+        this.sure := false
+        g := Gui("-Caption +Border +E0x10 +Owner" S.g.Hwnd)
+        g.BackColor := Th.s.card
+        g.MarginX := 0, g.MarginY := 0
+        W := 430
+        H := 424
+        this.g := g
+        UI.Label(g, 24, 18, 320, 34, "Загрузить конфиг", Th.s.hi, "s14 bold", Th.s.card)
+        UI.Btn(g, W - 52, 20, 28, 28, "", () => TrgCfg.Close(), "ghost", Th.c.card, "close")
+
+        d := g.Add("Text", "x24 y68 w382 h104 +0xE +0x100", "")
+        d.OnEvent("Click", (*) => TrgCfg.Pick())
+        d.OnEvent("DoubleClick", (*) => TrgCfg.Pick())
+        Hover.Add(d, "n", "h", "", "", (hot) => TrgCfg.DropHover(hot))
+        this.drop := d
+        r := g.Add("Text", "x24 y184 w382 h46 +0xE", "")
+        this.row := r
+        this.DropDraw()
+
+        UI.Label(g, 24, 244, 300, 18, "РЕЖИМ ЗАГРУЗКИ", Th.s.dim, "s9 bold", Th.s.card)
+        this.rGrp := []
+        UI.Radio(g, 24, 266, 382, 44, "Добавить к существующим", true, this.rGrp, "radio", Th.c.card)
+        this.rRep := UI.Radio(g, 24, 314, 382, 44, "Заменить все триггеры", false, this.rGrp, "radio", Th.c.card)
+        this.bGo := UI.Btn(g, 24, 372, 150, 40, "Загрузить", () => TrgCfg.Go(), "p", Th.c.card)
+        UI.Btn(g, 184, 372, 96, 40, "Отмена", () => TrgCfg.Close(), "g", Th.c.card)
+
+        UI.ApplyZ(g)
+        UI.Frame(g)
+        g.OnEvent("Escape", (*) => TrgCfg.Close())
+        g.OnEvent("Close", (*) => TrgCfg.Close())
+        g.OnEvent("DropFiles", (gui, ctl, files, x, y) => TrgCfg.Got(files[1]))
+        Hover.Start(g)
+        S.g.GetPos(&sx, &sy, &sw, &sh)
+        sc := A_ScreenDPI / 96
+        S.g.Opt("+Disabled")
+        g.Show(Format("w{} h{} x{} y{}", W, H, sx + Round((sw - W * sc) / 2), sy + Round((sh - H * sc) / 2)))
+        this.row.Visible := false
+    }
+
+    static Close(refocus := true) {
+        if !this.g
+            return
+        g := this.g
+        this.g := 0
+        Hover.Stop(g)
+        Hover.RemoveGui(g)
+        try Settings.g.Opt("-Disabled")
+        try g.Destroy()
+        if refocus
+            try WinActivate("ahk_id " Settings.g.Hwnd)
+    }
+
+    static DropHover(hot) {
+        this.hot := hot ? true : false
+        this.DropDraw()
+    }
+
+    static DropDraw() {
+        if !this.g
+            return
+        this.drop.GetPos(, , &pw, &ph)
+        Gfx.SetImage(this.drop, Gfx.DropBitmap(pw, ph, this.hot, "", 0))
+        if this.file != "" {
+            this.row.GetPos(, , &rw, &rh)
+            Gfx.SetImage(this.row, Gfx.DropBitmap(rw, rh, false, this.file, this.cnt))
+        }
+    }
+
+    static Pick() {
+        this.g.Opt("+OwnDialogs")
+        f := FileSelect(1, A_Desktop, "Выбери конфиг триггеров", "Конфиг (*.json)")
+        if f != ""
+            this.Got(f)
+    }
+
+    static Got(path) {
+        try {
+            list := TrgPage.ParseConfig(path)
+        } catch as e {
+            Toast("Не удалось прочитать конфиг: " e.Message, 3000)
+            return
+        }
+        if list.Length = 0 {
+            Toast("В файле нет триггеров")
+            return
+        }
+        SplitPath(path, &name)
+        this.data := list
+        this.file := name
+        this.cnt := list.Length
+        this.sure := false
+        this.row.Visible := true
+        this.DropDraw()
+    }
+
+    static Go() {
+        if A_TickCount - this.lastClick < 450
+            return
+        this.lastClick := A_TickCount
+        if !this.data {
+            Toast("Сначала выбери файл конфига")
+            return
+        }
+        rep := UI.TogGet(this.rRep) ? true : false
+        if rep && !this.sure {
+            this.sure := true
+            UI.BtnSet(this.bGo, "Точно заменить?", "", "d")
+            return
+        }
+        res := TrgPage.Import(this.data, rep)
+        this.Close()
+        if rep
+            Toast("Заменено: " res[2] " готовых, " res[1] " своих")
+        else
+            Toast("Добавлено: " res[1] (res[3] ? " · пропущено (уже есть): " res[3] : ""))
+    }
+}
+
+class BindDlg {
+    static g := 0, cv := 0, st := 0, tm := 0, off := 0, hot := 0, hotKind := ""
+    static name := 0, cmd := 0, mode := 0, saveBtn := 0, sel := 0
+
+    static Open() {
+        if this.g
+            this.Close()
+        g := Gui("-Caption +Border +Owner" Settings.g.Hwnd)
+        g.BackColor := Th.s.card
+        g.MarginX := 0, g.MarginY := 0
+        this.g := g
+        this.sel := 0, this.off := 0, this.hot := 0, this.hotKind := ""
+        UI.Label(g, 24, 18, 410, 32, "Изменить бинды", Th.s.hi, "s14 bold", Th.s.card)
+        UI.Btn(g, 488, 20, 28, 28, "", () => BindDlg.Close(), "ghost", Th.c.card, "close")
+        this.cv := g.Add("Text", "x24 y65 w492 h215 +0xE +0x100", "")
+        this.cv.OnEvent("Click", (*) => BindDlg.Click())
+        this.cv.OnEvent("DoubleClick", (*) => BindDlg.Click())
+        this.tm := () => BindDlg.Tick()
+        Hover.Add(this.cv, "n", "h", "", "", (hot) => BindDlg.CvHover(hot))
+        UI.Label(g, 24, 291, 200, 19, "ДЕЙСТВИЕ", Th.s.dim, "s9 bold", Th.s.card)
+        UI.Label(g, 24, 360, 200, 19, "КОМАНДА ЧАТА", Th.s.dim, "s9 bold", Th.s.card)
+        this.name := UI.Input(g, 24, 314, 492, 36, "", "", false, Th.c.card).edit
+        this.cmd := UI.Input(g, 24, 383, 492, 36, "", "", false, Th.c.card).edit
+        UI.Label(g, 24, 429, 200, 19, "ОТПРАВКА", Th.s.dim, "s9 bold", Th.s.card)
+        this.mode := UI.Seg(g, 24, 450, 492, 30, ["Отправить сразу", "Оставить в чате"], 1, Th.c.card)
+        UI.Btn(g, 24, 490, 110, 36, "Новый", () => BindDlg.New(), "g", Th.c.card, "plus")
+        UI.Btn(g, 142, 490, 150, 36, "Показать все", () => BindDlg.ShowAll(), "g", Th.c.card)
+        this.saveBtn := UI.Btn(g, 376, 490, 140, 36, "Сохранить", () => BindDlg.Save(), "p", Th.c.card, "save")
+        this.Refresh()
+        UI.ApplyZ(g)
+        UI.Frame(g)
+        g.OnEvent("Escape", (*) => BindDlg.Close())
+        g.OnEvent("Close", (*) => BindDlg.Close())
+        Hover.Start(g)
+        Settings.g.GetPos(&sx, &sy, &sw, &sh)
+        scale := A_ScreenDPI / 96
+        Settings.g.Opt("+Disabled")
+        g.Show(Format("w540 h540 x{} y{}", sx + Round((sw - 540 * scale) / 2), sy + Round((sh - 540 * scale) / 2)))
+    }
+
+    static Refresh() {
+        this.sel := Min(this.sel, ChatBinds.items.Length)
+        if this.sel
+            this.Select(this.sel)
+        else
+            this.New()
+        this.Draw()
+    }
+
+    static Draw() {
+        if !this.g
+            return
+        this.cv.GetPos(, , &w, &h)
+        st := {rows: ChatBinds.items, off: this.off, hot: this.hot, hotKind: this.hotKind, sel: this.sel}
+        hb := Gfx.BindListBitmap(w, h, st)
+        this.off := st.off
+        this.st := st
+        Gfx.SetImage(this.cv, hb)
+    }
+
+    static At() {
+        if !this.st
+            return [0, ""]
+        p := UI.CursorIn(this.cv)
+        for i, r in this.st.hides {
+            if r && p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                return [i, "hide"]
+        }
+        for i, r in this.st.dels {
+            if r && p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                return [i, "del"]
+        }
+        for i, r in this.st.rects {
+            if p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                return [i, ""]
+        }
+        return [0, ""]
+    }
+
+    static CvHover(hot) {
+        if hot
+            SetTimer(this.tm, 40)
+        else {
+            SetTimer(this.tm, 0)
+            this.hot := 0, this.hotKind := ""
+            this.Draw()
+        }
+    }
+
+    static Tick() {
+        a := this.At()
+        if a[1] = this.hot && a[2] = this.hotKind
+            return
+        this.hot := a[1], this.hotKind := a[2]
+        this.Draw()
+    }
+
+    static Click() {
+        a := this.At()
+        if !a[1]
+            return
+        if a[2] = "hide"
+            this.ToggleHide(a[1])
+        else if a[2] = "del"
+            this.Delete(a[1])
+        else
+            this.Select(a[1])
+    }
+
+    static ToggleHide(i) {
+        d := ChatBinds.items[i]
+        d.hide := !d.hide
+        if d.hide
+            d.key := ""
+        ChatBinds.Save()
+        Settings.BindRefresh()
+        this.Draw()
+    }
+
+    static ShowAll() {
+        for d in ChatBinds.items
+            d.hide := false
+        ChatBinds.Save()
+        Settings.BindRefresh()
+        this.Draw()
+    }
+
+    static Select(i) {
+        if !ChatBinds.items.Has(i)
+            return
+        this.sel := i
+        d := ChatBinds.items[i]
+        this.name.Value := d.name
+        this.cmd.Value := d.cmd
+        this.name.Enabled := !d.builtIn
+        this.cmd.Enabled := !d.builtIn
+        UI.SegSet(this.mode, d.sendNow ? 1 : 2)
+        this.mode.Enabled := !d.builtIn
+        this.saveBtn.Enabled := !d.builtIn
+        this.Draw()
+    }
+
+    static New() {
+        this.sel := 0
+        this.name.Value := ""
+        this.cmd.Value := ""
+        this.name.Enabled := true
+        this.cmd.Enabled := true
+        UI.SegSet(this.mode, 1)
+        this.mode.Enabled := true
+        this.saveBtn.Enabled := true
+        this.Draw()
+        this.name.Focus()
+    }
+
+    static Save() {
+        if this.sel && ChatBinds.items[this.sel].builtIn
+            return
+        sendNow := UI.SegGet(this.mode) = 1
+        name := Trim(RegExReplace(this.name.Value, "\R+", " "))
+        cmd := Trim(RegExReplace(this.cmd.Value, "\R+", " "))
+        if name = "" || cmd = "" || SubStr(cmd, 1, 1) != "/" {
+            Toast("Укажите действие и команду, начинающуюся с /")
+            return
+        }
+        if StrLen(name) > 80 || StrLen(cmd) > 120 {
+            Toast("Название или команда слишком длинные")
+            return
+        }
+        if this.sel
+            ChatBinds.items[this.sel] := {name: name, cmd: cmd, key: ChatBinds.items[this.sel].key
+                , builtIn: false, sendNow: sendNow, hide: ChatBinds.items[this.sel].hide}
+        else {
+            if ChatBinds.items.Length >= 100 {
+                Toast("Максимум 100 биндов")
+                return
+            }
+            ChatBinds.items.Push({name: name, cmd: cmd, key: "", builtIn: false, sendNow: sendNow, hide: false})
+            this.sel := ChatBinds.items.Length
+            this.off := 1000000
+        }
+        ChatBinds.Save()
+        Settings.BindRefresh()
+        this.Refresh()
+    }
+
+    static Delete(i) {
+        if !ChatBinds.items.Has(i)
+            return
+        if ChatBinds.items[i].builtIn {
+            Toast("Встроенный бинд нельзя удалить")
+            return
+        }
+        ChatBinds.items.RemoveAt(i)
+        this.sel := 0
+        ChatBinds.Save()
+        Settings.BindRefresh()
+        this.Refresh()
+    }
+
+    static OnWheel(w) {
+        MouseGetPos(, , , &ctl, 2)
+        if !this.cv || ctl != this.cv.Hwnd
+            return
+        d := (w >> 16) & 0xFFFF
+        if d >= 0x8000
+            d -= 0x10000
+        this.off -= d / 120 * 52 * (A_ScreenDPI / 96)
+        this.Draw()
+        return 0
+    }
+
+    static Close() {
+        if !this.g
+            return
+        g := this.g
+        this.g := 0
+        try SetTimer(this.tm, 0)
+        Hover.Stop(g)
+        Hover.RemoveGui(g)
+        UI.Forget(g)
+        try Settings.g.Opt("-Disabled")
+        try g.Destroy()
+        try WinActivate("ahk_id " Settings.g.Hwnd)
+    }
+}
+
+class LoginDlg {
+    static g := 0, cv := 0, st := 0, tm := 0, off := 0, hot := 0, hotKind := "", hotKey := ""
+    static editId := "", inp := 0, addBtn := 0, inited := false
+
+    static Init() {
+        if this.inited
+            return
+        this.inited := true
+        HotIf(HotCond("loginDlgKeys", (*) => LoginDlg.g && WinActive("ahk_id " LoginDlg.g.Hwnd)))
+        Hotkey("Enter", (*) => LoginDlg.Submit(), "On")
+        Hotkey("NumpadEnter", (*) => LoginDlg.Submit(), "On")
+        HotIf()
+    }
+
+    static Rows() {
+        out := []
+        for d in Cfg.LoginDefs
+            out.Push({id: d[2], text: d[1], custom: false, shown: !Cfg.LoginHide.Has(d[2])})
+        for c in Cfg.LoginCustom
+            out.Push({id: c.id, text: c.cmd, custom: true, shown: !c.hide})
+        return out
+    }
+
+    static Open() {
+        this.Close(false)
+        this.Init()
+        S := Settings
+        this.off := 0
+        this.hot := 0
+        this.hotKind := ""
+        this.hotKey := ""
+        this.editId := ""
+        g := Gui("-Caption +Border +Owner" S.g.Hwnd)
+        g.BackColor := Th.s.card
+        g.MarginX := 0, g.MarginY := 0
+        W := 540
+        H := 520
+        this.g := g
+        UI.Label(g, 24, 18, 400, 34, "Команды при входе", Th.s.hi, "s14 bold", Th.s.card)
+        UI.Label(g, 24, 46, 480, 18, "Отметь, что показывать в карточке, и добавь свои команды", Th.s.dim, "s10 norm", Th.s.card)
+        UI.Btn(g, W - 52, 20, 28, 28, "", () => LoginDlg.Close(), "ghost", Th.c.card, "close")
+        cv := g.Add("Text", "x24 y80 w492 h300 +0xE +0x100", "")
+        cv.OnEvent("Click", (*) => LoginDlg.Click())
+        cv.OnEvent("DoubleClick", (*) => LoginDlg.Click())
+        this.tm := () => LoginDlg.Tick()
+        Hover.Add(cv, "n", "h", "", "", (hot) => LoginDlg.CvHover(hot))
+        this.cv := cv
+
+        UI.Label(g, 24, 394, 300, 18, "НОВАЯ КОМАНДА", Th.s.dim, "s9 bold", Th.s.card)
+        inp := UI.Input(g, 24, 416, 372, 40, "", "", false, Th.c.card)
+        SendMessage(0x1501, 1, StrPtr("/команда, например /weather 3"), inp.edit)
+        this.inp := inp
+        this.addBtn := UI.Btn(g, 404, 416, 112, 40, "Добавить", () => LoginDlg.Submit(), "p", Th.c.card, "plus")
+        UI.Btn(g, 24, 468, 150, 40, "Показать все", () => LoginDlg.ShowAll(), "g", Th.c.card)
+        UI.Btn(g, W - 24 - 130, 468, 130, 40, "Готово", () => LoginDlg.Close(), "p", Th.c.card)
+        this.Draw()
+        UI.ApplyZ(g)
+        UI.Frame(g)
+        g.OnEvent("Escape", (*) => LoginDlg.Esc())
+        g.OnEvent("Close", (*) => LoginDlg.Close())
+        Hover.Start(g)
+        S.g.GetPos(&sx, &sy, &sw, &sh)
+        sc := A_ScreenDPI / 96
+        S.g.Opt("+Disabled")
+        g.Show(Format("w{} h{} x{} y{}", W, H, sx + Round((sw - W * sc) / 2), sy + Round((sh - H * sc) / 2)))
+        inp.edit.Focus()
+    }
+
+    static Esc() {
+        if this.editId != "" {
+            this.CancelEdit()
+            return
+        }
+        this.Close()
+    }
+
+    static Draw() {
+        if !this.g
+            return
+        this.cv.GetPos(, , &pw, &ph)
+        st := {rows: this.Rows(), off: this.off, hot: this.hot, hotKind: this.hotKind, editId: this.editId}
+        hb := Gfx.LoginListBitmap(pw, ph, st)
+        this.off := st.off
+        this.st := st
+        Gfx.SetImage(this.cv, hb)
+    }
+
+    static At() {
+        st := this.st
+        if !st
+            return [0, ""]
+        p := UI.CursorIn(this.cv)
+        for i, r in st.dels {
+            if r && p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                return [i, "del"]
+        }
+        for i, r in st.edits {
+            if r && p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                return [i, "edit"]
+        }
+        for i, r in st.rects {
+            if p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                return [i, ""]
+        }
+        return [0, ""]
+    }
+
+    static CvHover(hot) {
+        if hot
+            SetTimer(this.tm, 40)
+        else {
+            SetTimer(this.tm, 0)
+            this.hot := 0
+            this.hotKind := ""
+            this.hotKey := ""
+            this.Draw()
+        }
+    }
+
+    static Tick() {
+        if !this.g
+            return
+        a := this.At()
+        key := a[1] "|" a[2]
+        if key = this.hotKey
+            return
+        this.hotKey := key
+        this.hot := a[1]
+        this.hotKind := a[2]
+        this.Draw()
+    }
+
+    static Changed() {
+        Cfg.LoginSaveLists()
+        Settings.LgRefresh()
+        this.Draw()
+    }
+
+    static FindCustom(id) {
+        for c in Cfg.LoginCustom {
+            if c.id = id
+                return c
+        }
+        return 0
+    }
+
+    static Click() {
+        a := this.At()
+        if !a[1]
+            return
+        r := this.st.rows[a[1]]
+        if a[2] = "del" {
+            for i, c in Cfg.LoginCustom {
+                if c.id = r.id {
+                    Cfg.LoginCustom.RemoveAt(i)
+                    break
+                }
+            }
+            Settings.lgOn.Delete(r.id)
+            if this.editId = r.id
+                this.CancelEdit()
+            this.Changed()
+            return
+        }
+        if a[2] = "edit" {
+            this.editId := r.id
+            this.inp.edit.Value := r.text
+            UI.BtnSet(this.addBtn, "Сохранить", "check")
+            this.inp.edit.Focus()
+            DllCall("SendMessageW", "Ptr", this.inp.edit.Hwnd, "UInt", 0xB1, "Ptr", 0, "Ptr", -1)
+            this.Draw()
+            return
+        }
+        if r.custom {
+            c := this.FindCustom(r.id)
+            if c
+                c.hide := !c.hide
+        } else if Cfg.LoginHide.Has(r.id)
+            Cfg.LoginHide.Delete(r.id)
+        else
+            Cfg.LoginHide[r.id] := true
+        this.Changed()
+    }
+
+    static CancelEdit() {
+        this.editId := ""
+        this.inp.edit.Value := ""
+        UI.BtnSet(this.addBtn, "Добавить", "plus")
+        this.Draw()
+    }
+
+    static Submit() {
+        txt := Trim(RegExReplace(this.inp.edit.Value, "\R+", " "))
+        if txt = "" {
+            Toast("Введите команду")
+            return
+        }
+        if StrLen(txt) > 120 {
+            Toast("Слишком длинная команда (максимум 120 символов)")
+            return
+        }
+        for d in Cfg.LoginDefs {
+            if d[1] = txt {
+                Toast("Такая команда уже есть")
+                return
+            }
+        }
+        for c in Cfg.LoginCustom {
+            if c.cmd = txt && c.id != this.editId {
+                Toast("Такая команда уже есть")
+                return
+            }
+        }
+        if this.editId != "" {
+            c := this.FindCustom(this.editId)
+            if c
+                c.cmd := txt
+            this.editId := ""
+            UI.BtnSet(this.addBtn, "Добавить", "plus")
+        } else {
+            id := "c" Cfg.LoginNext
+            Cfg.LoginNext += 1
+            Cfg.LoginCustom.Push({id: id, on: true, hide: false, cmd: txt})
+            Settings.lgOn[id] := 1
+            this.off := 1000000
+        }
+        this.inp.edit.Value := ""
+        this.Changed()
+        this.inp.edit.Focus()
+    }
+
+    static ShowAll() {
+        Cfg.LoginHide := Map()
+        for c in Cfg.LoginCustom
+            c.hide := false
+        this.Changed()
+    }
+
+    static OnWheel(w) {
+        MouseGetPos(, , , &ctl, 2)
+        if !this.cv || ctl != this.cv.Hwnd
+            return
+        d := (w >> 16) & 0xFFFF
+        if d >= 0x8000
+            d -= 0x10000
+        this.off -= d / 120 * 52 * (A_ScreenDPI / 96)
+        this.Draw()
+        return 0
+    }
+
+    static Close(refocus := true) {
+        if !this.g
+            return
+        g := this.g
+        this.g := 0
+        this.editId := ""
+        try SetTimer(this.tm, 0)
+        Hover.Stop(g)
+        Hover.RemoveGui(g)
+        UI.Forget(g)
+        try Settings.g.Opt("-Disabled")
+        try g.Destroy()
+        if refocus
+            try WinActivate("ahk_id " Settings.g.Hwnd)
+    }
+}
+
+class IconDlg {
+    static g := 0, cv := 0, st := 0, tm := 0, sel := 1, hotItem := 0, hotCell := 0, hotKey := "", items := [], cur := Map()
+    static itemOff := 0, iconOff := 0
+
+    static Load() {
+        this.items := []
+        for d in Settings.defs
+            this.items.Push([d[1], d[2], d[3]])
+        this.items.Push(["clothes", "clothes", "Одежда гос"])
+        this.cur := Map()
+        for it in this.items
+            this.cur[it[1]] := SideIcon(it[1], it[2])
+    }
+
+    static Open() {
+        this.Close(false)
+        S := Settings
+        this.Load()
+        this.sel := 1
+        this.hotItem := 0
+        this.hotCell := 0
+        this.hotKey := ""
+        this.itemOff := 0
+        this.iconOff := 0
+        g := Gui("-Caption +Border +Owner" S.g.Hwnd)
+        g.BackColor := Th.s.card
+        g.MarginX := 0, g.MarginY := 0
+        W := 560
+        H := 508
+        this.g := g
+        UI.Label(g, 24, 18, 360, 34, "Значки меню", Th.s.hi, "s14 bold", Th.s.card)
+        UI.Label(g, 24, 46, 480, 18, "Выбери пункт слева и значок справа", Th.s.dim, "s10 norm", Th.s.card)
+        UI.Btn(g, W - 52, 20, 28, 28, "", () => IconDlg.Close(), "ghost", Th.c.card, "close")
+        cv := g.Add("Text", "x24 y80 w512 h340 +0xE +0x100", "")
+        cv.OnEvent("Click", (*) => IconDlg.Click())
+        cv.OnEvent("DoubleClick", (*) => IconDlg.Click())
+        this.tm := () => IconDlg.Tick()
+        Hover.Add(cv, "n", "h", "", "", (hot) => IconDlg.CvHover(hot))
+        this.cv := cv
+        UI.Btn(g, 24, 448, 130, 40, "Сбросить", () => IconDlg.Reset(), "g", Th.c.card)
+        UI.Btn(g, W - 24 - 130, 448, 130, 40, "Готово", () => IconDlg.Close(), "p", Th.c.card)
+        this.Draw()
+        UI.ApplyZ(g)
+        UI.Frame(g)
+        g.OnEvent("Escape", (*) => IconDlg.Close())
+        g.OnEvent("Close", (*) => IconDlg.Close())
+        Hover.Start(g)
+        S.g.GetPos(&sx, &sy, &sw, &sh)
+        sc := A_ScreenDPI / 96
+        S.g.Opt("+Disabled")
+        g.Show(Format("w{} h{} x{} y{}", W, H, sx + Round((sw - W * sc) / 2), sy + Round((sh - H * sc) / 2)))
+    }
+
+    static Draw() {
+        if !this.g
+            return
+        this.cv.GetPos(, , &pw, &ph)
+        st := {items: this.items, cur: this.cur, sel: this.sel, names: SideIconList(), hotItem: this.hotItem, hotCell: this.hotCell
+            , itemOff: this.itemOff, iconOff: this.iconOff}
+        hb := Gfx.IconPickBitmap(pw, ph, st)
+        this.itemOff := st.itemOff
+        this.iconOff := st.iconOff
+        this.st := st
+        Gfx.SetImage(this.cv, hb)
+    }
+
+    static At() {
+        st := this.st
+        if !st
+            return [0, 0]
+        p := UI.CursorIn(this.cv)
+        this.cv.GetPos(, , &pw, &ph)
+        s := A_ScreenDPI / 96
+        for r in st.itemR {
+            if p[1] >= r[2] && p[1] < r[2] + r[4] && p[2] >= Max(0, r[3]) && p[2] < Min(ph, r[3] + r[5])
+                return [r[1], 0]
+        }
+        for r in st.cellR {
+            if p[1] >= r[2] && p[1] < Min(pw, r[2] + r[4]) && p[2] >= Max(28 * s, r[3]) && p[2] < Min(ph, r[3] + r[5])
+                return [0, r[1]]
+        }
+        return [0, 0]
+    }
+
+    static OnWheel(w) {
+        if !this.cv
+            return
+        MouseGetPos(, , , &ctl, 2)
+        if ctl != this.cv.Hwnd
+            return
+        p := UI.CursorIn(this.cv)
+        d := (w >> 16) & 0xFFFF
+        if d >= 0x8000
+            d -= 0x10000
+        s := A_ScreenDPI / 96
+        if p[1] < 168 * s
+            this.itemOff := Min(Max(this.itemOff - d / 120 * 38 * s, 0), this.st.itemMax)
+        else if p[1] >= 186 * s
+            this.iconOff := Min(Max(this.iconOff - d / 120 * 56 * s, 0), this.st.iconMax)
+        this.Draw()
+        return 0
+    }
+
+    static CvHover(hot) {
+        if hot
+            SetTimer(this.tm, 40)
+        else {
+            SetTimer(this.tm, 0)
+            this.hotItem := 0
+            this.hotCell := 0
+            this.hotKey := ""
+            this.Draw()
+        }
+    }
+
+    static Tick() {
+        if !this.g
+            return
+        a := this.At()
+        key := a[1] "|" a[2]
+        if key = this.hotKey
+            return
+        this.hotKey := key
+        this.hotItem := a[1]
+        this.hotCell := a[2]
+        this.Draw()
+    }
+
+    static Click() {
+        a := this.At()
+        if a[1] {
+            this.sel := a[1]
+            this.Draw()
+            return
+        }
+        if a[2]
+            this.SetIcon(this.st.names[a[2]])
+    }
+
+    static SetIcon(name) {
+        it := this.items[this.sel]
+        this.cur[it[1]] := name
+        try {
+            DirCreate(DATA_DIR)
+            if name = it[2]
+                IniDelete(INI_FILE, "SideIcons", it[1])
+            else
+                IniWrite(name, INI_FILE, "SideIcons", it[1])
+        }
+        this.Apply(it[1], name)
+        this.Draw()
+    }
+
+    static Apply(id, name) {
+        for si in Settings.items {
+            if si.id = id {
+                si.glyph := name
+                Settings.SideDraw(si)
+            }
+        }
+    }
+
+    static Reset() {
+        try IniDelete(INI_FILE, "SideIcons")
+        for it in this.items {
+            this.cur[it[1]] := it[2]
+            this.Apply(it[1], it[2])
+        }
+        this.Draw()
+    }
+
+    static Close(refocus := true) {
+        if !this.g
+            return
+        g := this.g
+        this.g := 0
+        try SetTimer(this.tm, 0)
+        Hover.Stop(g)
+        Hover.RemoveGui(g)
+        UI.Forget(g)
+        try Settings.g.Opt("-Disabled")
+        try g.Destroy()
+        if refocus
+            try WinActivate("ahk_id " Settings.g.Hwnd)
+    }
+}
+
+class ThemePage {
+    static cv := 0, chips := 0, tm := 0, filt := "all", off := 0, hot := 0, hotDel := 0, hotEdit := 0, hotFav := 0, sel := 0
+    static st := 0, list := [], chipList := [], chipRects := [], hotKey := ""
+
+    static Build() {
+        S := Settings
+        g := S.g
+        S.pg := []
+        S.PageHead("Темы", "Выбери оформление приложения", 280)
+        bIco := UI.Btn(g, 516, 62, 104, 32, "Значки", () => IconDlg.Open(), "io", Th.c.bg, "list")
+        bImp := UI.Btn(g, 628, 62, 104, 32, "Импорт", () => ThemePage.ImportTheme(), "io", Th.c.bg, "download")
+        bNew := UI.Btn(g, 740, 62, 96, 32, "Своя", () => ThemeDlg.Open(), "p", Th.c.bg, "plus")
+        S.pg.Push(bImp, bNew, bIco)
+
+        ch := g.Add("Text", "x220 y128 w616 h28 +0xE +0x100", "")
+        ch.OnEvent("Click", (*) => ThemePage.ChipClick())
+        ch.OnEvent("DoubleClick", (*) => ThemePage.ChipClick())
+        this.chips := ch
+        S.pg.Push(ch)
+
+        cv := g.Add("Text", "x220 y168 w616 h390 +0xE +0x100", "")
+        cv.OnEvent("Click", (*) => ThemePage.CvClick())
+        cv.OnEvent("DoubleClick", (*) => ThemePage.CvClick())
+        this.tm := () => ThemePage.Tick()
+        Hover.Add(cv, "n", "h", "", "", (hot) => ThemePage.CvHover(hot))
+        this.cv := cv
+        S.pg.Push(cv)
+
+        hints := g.Add("Text", Format("x{} y{} w{} h{} +0xE", S.SIDE, S.H - S.STRIP + 1, S.W - S.SIDE, S.STRIP - 1), "")
+        hints.GetPos(, , &hw, &hh)
+        Gfx.SetImage(hints, Gfx.HintsBitmap(hw, hh, "применить"))
+        S.pg.Push(hints)
+        S.pages["themes"] := S.pg
+
+        HotIf(HotCond("thKeys", (*) => ThemePage.KeysOK()))
+        Hotkey("Up", (*) => ThemePage.Move(-3), "On")
+        Hotkey("Down", (*) => ThemePage.Move(3), "On")
+        Hotkey("Left", (*) => ThemePage.Move(-1), "On")
+        Hotkey("Right", (*) => ThemePage.Move(1), "On")
+        Hotkey("Enter", (*) => ThemePage.Activate(), "On")
+        Hotkey("NumpadEnter", (*) => ThemePage.Activate(), "On")
+        Hotkey("Tab", (*) => ThemePage.CycleChip(1), "On")
+        Hotkey("+Tab", (*) => ThemePage.CycleChip(-1), "On")
+        HotIf()
+        this.Refresh()
+    }
+
+    static KeysOK() => Settings.g && Settings.cur = "themes" && WinActive("ahk_id " Settings.g.Hwnd)
+
+    static Refresh() {
+        if !this.cv
+            return
+        Th.Defs := Th.All()
+        nd := 0
+        nl := 0
+        nf := 0
+        for d in Th.Defs {
+            if d.kind = "light"
+                nl += 1
+            else
+                nd += 1
+            if ThemeFav(d.id)
+                nf += 1
+        }
+        this.chipList := [["Все", Th.Defs.Length, "all"], ["Избранные", nf, "fav"], ["Тёмные", nd, "dark"], ["Светлые", nl, "light"]]
+        if this.filt = "fav" && nf = 0
+            this.filt := "all"
+        out := []
+        for d in Th.Defs {
+            if this.filt = "all" || (this.filt = "fav" ? ThemeFav(d.id) : d.kind = this.filt)
+                out.Push(d)
+        }
+        this.list := out
+        if this.sel > out.Length
+            this.sel := 0
+        this.ChipsDraw()
+        this.Draw()
+    }
+
+    static ChipsDraw() {
+        this.chips.GetPos(, , &pw, &ph)
+        sel := 1
+        for i, c in this.chipList {
+            if c[3] = this.filt
+                sel := i
+        }
+        st := {chips: this.chipList, sel: sel, rects: []}
+        Gfx.SetImage(this.chips, Gfx.ThemeChipsBitmap(pw, ph, st))
+        this.chipRects := st.rects
+    }
+
+    static ChipClick() {
+        p := UI.CursorIn(this.chips)
+        for i, r in this.chipRects {
+            if p[1] >= r[1] && p[1] < r[1] + r[2] {
+                this.filt := this.chipList[i][3]
+                this.off := 0
+                this.sel := 0
+                this.Refresh()
+                return
+            }
+        }
+    }
+
+    static CycleChip(d) {
+        i := 1
+        for k, c in this.chipList {
+            if c[3] = this.filt
+                i := k
+        }
+        i := Mod(i - 1 + d + this.chipList.Length, this.chipList.Length) + 1
+        this.filt := this.chipList[i][3]
+        this.off := 0
+        this.sel := 0
+        this.Refresh()
+    }
+
+    static Draw() {
+        this.cv.GetPos(, , &pw, &ph)
+        st := {list: this.list, active: Th.id, off: this.off, hot: this.hot, hotDel: this.hotDel, hotEdit: this.hotEdit, hotFav: this.hotFav, sel: this.sel}
+        hb := Gfx.ThemesBitmap(pw, ph, st)
+        this.off := st.off
+        this.st := st
+        Gfx.SetImage(this.cv, hb)
+    }
+
+    static At() {
+        st := this.st
+        if !st
+            return [0, ""]
+        p := UI.CursorIn(this.cv)
+        this.cv.GetPos(, , &pw, &ph)
+        if p[1] < 0 || p[2] < 0 || p[1] >= pw || p[2] >= ph
+            return [0, ""]
+        for i, r in st.favs {
+            if r && p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                return [i, "fav"]
+        }
+        for i, r in st.dels {
+            if r && p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                return [i, "del"]
+        }
+        for i, r in st.edits {
+            if r && p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                return [i, "edit"]
+        }
+        for i, r in st.rects {
+            if p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4]
+                return [i, ""]
+        }
+        return [0, ""]
+    }
+
+    static CvHover(hot) {
+        if hot
+            SetTimer(this.tm, 40)
+        else {
+            SetTimer(this.tm, 0)
+            this.hot := 0
+            this.hotDel := 0
+            this.hotEdit := 0
+            this.hotFav := 0
+            this.hotKey := ""
+            this.Draw()
+        }
+    }
+
+    static Tick() {
+        a := this.At()
+        key := a[1] "|" a[2]
+        if key = this.hotKey
+            return
+        this.hotKey := key
+        this.hot := a[1]
+        this.hotDel := (a[2] = "del") ? a[1] : 0
+        this.hotEdit := (a[2] = "edit") ? a[1] : 0
+        this.hotFav := (a[2] = "fav") ? a[1] : 0
+        this.Draw()
+    }
+
+    static CvClick() {
+        a := this.At()
+        if !a[1]
+            return
+        d := this.list[a[1]]
+        if a[2] = "fav" {
+            ThemeFavToggle(d.id)
+            this.Refresh()
+            return
+        }
+        if a[2] = "del" {
+            this.Remove(d)
+            return
+        }
+        if a[2] = "edit" {
+            ThemeDlg.Open(d)
+            return
+        }
+        this.sel := a[1]
+        Th.Choose(d.id)
+    }
+
+    static Remove(d) {
+        Settings.g.Opt("+OwnDialogs")
+        if MsgBox("Удалить тему «" d.name "»?", "Темы", "YesNo Icon?") != "Yes"
+            return
+        Th.DelCustom(d.id)
+        this.Refresh()
+    }
+
+    static Move(d) {
+        n := this.list.Length
+        if n = 0
+            return
+        if this.sel = 0
+            this.sel := 1
+        else
+            this.sel := Min(n, Max(1, this.sel + d))
+        s := A_ScreenDPI / 96
+        this.cv.GetPos(, , , &ph)
+        y := ((this.sel - 1) // 3) * 134 * s
+        if y - this.off < 0
+            this.off := y
+        else if y + 122 * s - this.off > ph
+            this.off := y + 122 * s - ph + 6 * s
+        this.Draw()
+    }
+
+    static Activate() {
+        if this.sel = 0 || this.sel > this.list.Length
+            return
+        Th.Choose(this.list[this.sel].id)
+    }
+
+    static OnWheel(w) {
+        if !this.cv
+            return
+        MouseGetPos(, , , &ctl, 2)
+        if ctl != this.cv.Hwnd
+            return
+        d := (w >> 16) & 0xFFFF
+        if d >= 0x8000
+            d -= 0x10000
+        this.off -= d / 120 * 70 * (A_ScreenDPI / 96)
+        this.Draw()
+        return 0
+    }
+
+    static OnShow() {
+        if !this.cv
+            return
+        this.Refresh()
+    }
+
+    static ImportTheme() {
+        Settings.g.Opt("+OwnDialogs")
+        f := FileSelect(1, A_Desktop, "Импорт темы", "Тема (*.json; *.ini; *.txt)")
+        if f = ""
+            return
+        try {
+            raw := FileRead(f, "UTF-8")
+            m := Map()
+            if RegExMatch(LTrim(raw), "^\{") {
+                for k, v in Json.Parse(raw)
+                    m[StrLower(k)] := String(v)
+            } else {
+                for ln in StrSplit(raw, "`n", "`r") {
+                    p := InStr(ln, "=")
+                    if p
+                        m[StrLower(Trim(SubStr(ln, 1, p - 1)))] := Trim(SubStr(ln, p + 1))
+                }
+            }
+            name := Trim(m.Get("name", ""))
+            kind := (StrLower(m.Get("kind", m.Get("type", "dark"))) = "light") ? "light" : "dark"
+            bg := LTrim(m.Get("bg", m.Get("background", "")), "#")
+            acc := LTrim(m.Get("accent", m.Get("acc", "")), "#")
+            if name = "" || !Th.IsHex(bg) || !Th.IsHex(acc)
+                throw Error("нужны поля name, bg и accent (цвета в формате RRGGBB)")
+        } catch as e {
+            Toast("Не удалось импортировать тему: " e.Message, 3200)
+            return
+        }
+        ov := Map()
+        for k in Th.OvKeys {
+            v := LTrim(m.Get(k, ""), "#")
+            ov[k] := Th.IsHex(v) ? Integer("0x" v) : ""
+        }
+        id := Th.AddCustom(name, kind, Integer("0x" bg), Integer("0x" acc), ov["side"], ov["card"], ov["bar"])
+        Th.Choose(id)
+    }
+}
+
+class ColorPick {
+    static g := 0, ed := 0, eh := 0, sv := 0, hb := 0, pl := 0, sw := 0
+    static h := 210.0, s := 0.0, v := 0.5, hexNow := "", dragMode := 0, wasDown := false
+    static tm := 0, closedAt := 0, closedHwnd := 0
+    static Cols := ["0D1117", "1E1E1E", "2A2A2E", "111827", "1B1530", "0B1F1A", "241616", "F4F4F5"
+        , "4F8CFF", "7C5CFF", "E05CFF", "FF5C8A", "FF8A3D", "FFC53D", "3DDC97", "2DD4D4"]
+    static HueCols := [0xFFFF0000, 0xFFFFFF00, 0xFF00FF00, 0xFF00FFFF, 0xFF0000FF, 0xFFFF00FF, 0xFFFF0000]
+
+    static Hsv2Rgb(h, s, v) {
+        h := Mod(h, 360) / 60
+        i := Floor(h)
+        f := h - i
+        p := v * (1 - s), q := v * (1 - s * f), t := v * (1 - s * (1 - f))
+        if i = 0 {
+            r := v, g := t, b := p
+        } else if i = 1 {
+            r := q, g := v, b := p
+        } else if i = 2 {
+            r := p, g := v, b := t
+        } else if i = 3 {
+            r := p, g := q, b := v
+        } else if i = 4 {
+            r := t, g := p, b := v
+        } else {
+            r := v, g := p, b := q
+        }
+        return (Round(r * 255) << 16) | (Round(g * 255) << 8) | Round(b * 255)
+    }
+
+    static Rgb2Hsv(c, &h, &s, &v) {
+        r := ((c >> 16) & 255) / 255
+        g := ((c >> 8) & 255) / 255
+        b := (c & 255) / 255
+        mx := Max(r, g, b), mn := Min(r, g, b), d := mx - mn
+        v := mx
+        s := (mx = 0) ? 0 : d / mx
+        if d > 0 {
+            if mx = r
+                h := 60 * Mod((g - b) / d, 6)
+            else if mx = g
+                h := 60 * ((b - r) / d + 2)
+            else
+                h := 60 * ((r - g) / d + 4)
+            if h < 0
+                h += 360
+        }
+    }
+
+    static GradRR(gr, x, y, w, h, r, x1, y1, x2, y2, c1, c2, cols := 0) {
+        p1 := Buffer(8, 0), p2 := Buffer(8, 0)
+        NumPut("Float", x1, "Float", y1, p1)
+        NumPut("Float", x2, "Float", y2, p2)
+        br := 0
+        DllCall("gdiplus\GdipCreateLineBrush", "Ptr", p1, "Ptr", p2, "UInt", c1, "UInt", c2, "Int", 3, "Ptr*", &br)
+        if !br
+            return
+        if cols {
+            n := cols.Length
+            cb := Buffer(4 * n, 0), pb := Buffer(4 * n, 0)
+            for i, c in cols {
+                NumPut("UInt", c, cb, (i - 1) * 4)
+                NumPut("Float", (i - 1) / (n - 1), pb, (i - 1) * 4)
+            }
+            DllCall("gdiplus\GdipSetLinePresetBlend", "Ptr", br, "Ptr", cb, "Ptr", pb, "Int", n)
+        }
+        pt := Gfx.Path(x, y, w, h, r)
+        DllCall("gdiplus\GdipFillPath", "Ptr", gr, "Ptr", br, "Ptr", pt)
+        DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
+        DllCall("gdiplus\GdipDeletePath", "Ptr", pt)
+    }
+
+    static PalRect(i, w, h, sc) {
+        n := 8
+        gap := 6 * sc
+        sz := (w - (n - 1) * gap) / n
+        return [Mod(i - 1, n) * (sz + gap), ((i - 1) // n) * (sz + gap), sz]
+    }
+
+    static Open(ed) {
+        dlg := ThemeDlg.g
+        if !dlg
+            return
+        if this.closedHwnd = ed.Hwnd && A_TickCount - this.closedAt < 400 {
+            this.closedHwnd := 0
+            return
+        }
+        this.Close()
+        this.ed := ed
+        t := StrUpper(LTrim(Trim(ed.Value), "#"))
+        rgb := Th.IsHex(t) ? Integer("0x" t) : 0x808080
+        h := this.h, s := 0.0, v := 0.0
+        this.Rgb2Hsv(rgb, &h, &s, &v)
+        this.h := h, this.s := s, this.v := v
+        this.hexNow := Format("{:06X}", rgb)
+
+        winW := 260
+        winH := 324
+        g := Gui("-Caption +Border +Owner" dlg.Hwnd)
+        g.BackColor := Th.s.card
+        g.MarginX := 0, g.MarginY := 0
+        this.g := g
+        this.sv := g.Add("Text", "x16 y16 w228 h150 +0xE", "")
+        this.hb := g.Add("Text", "x16 y178 w228 h16 +0xE", "")
+        this.pl := g.Add("Text", "x16 y208 w228 h54 +0xE", "")
+        this.sw := g.Add("Text", "x16 y276 w36 h36 +0xE", "")
+        e := UI.Input(g, 60, 276, 108, 36, this.hexNow, "Limit7 Uppercase", false, Th.c.card)
+        this.eh := e.edit
+        e.edit.OnEvent("Change", (*) => ColorPick.OnHex())
+        UI.Btn(g, 176, 276, 68, 36, "Готово", () => ColorPick.Close(), "p", Th.c.card)
+        UI.ApplyZ(g)
+        UI.Frame(g)
+        g.OnEvent("Escape", (*) => ColorPick.Close())
+        Hover.Start(g)
+        this.Paint(true)
+
+        dlg.GetPos(&dx, &dy, &dw, &dh)
+        sc := A_ScreenDPI / 96
+        pw := Round(winW * sc), ph := Round(winH * sc)
+        mi := Buffer(40, 0)
+        NumPut("UInt", 40, mi)
+        hm := DllCall("MonitorFromWindow", "Ptr", dlg.Hwnd, "UInt", 2, "Ptr")
+        DllCall("GetMonitorInfoW", "Ptr", hm, "Ptr", mi)
+        wl := NumGet(mi, 20, "Int"), wt := NumGet(mi, 24, "Int"), wr := NumGet(mi, 28, "Int"), wb := NumGet(mi, 32, "Int")
+        x := dx + dw + Round(10 * sc)
+        if x + pw > wr
+            x := dx - pw - Round(10 * sc)
+        if x < wl
+            x := Max(wl, dx + dw - pw - Round(24 * sc))
+        y := Max(wt, Min(dy + Round(70 * sc), wb - ph))
+        g.Show(Format("w{} h{} x{} y{}", winW, winH, x, y))
+
+        this.dragMode := 0
+        this.wasDown := GetKeyState("LButton", "P")
+        this.tm := ObjBindMethod(this, "Tick")
+        SetTimer(this.tm, 15)
+    }
+
+    static Close(outside := false) {
+        if !this.g
+            return
+        g := this.g
+        this.g := 0
+        if this.tm
+            SetTimer(this.tm, 0)
+        if outside {
+            this.closedAt := A_TickCount
+            try this.closedHwnd := this.ed.Hwnd
+        }
+        try Hover.Stop(g)
+        try Hover.RemoveGui(g)
+        try UI.Forget(g)
+        try g.Destroy()
+        if !outside && ThemeDlg.g
+            try WinActivate("ahk_id " ThemeDlg.g.Hwnd)
+    }
+
+    static Inside(ctl, mx, my) {
+        ctl.GetPos(&x, &y, &w, &h)
+        return mx >= x && mx < x + w && my >= y && my < y + h
+    }
+
+    static Tick() {
+        if !this.g
+            return
+        if !ThemeDlg.g {
+            this.Close()
+            return
+        }
+        down := GetKeyState("LButton", "P")
+        pt := Buffer(8, 0)
+        DllCall("GetCursorPos", "Ptr", pt)
+        DllCall("ScreenToClient", "Ptr", this.g.Hwnd, "Ptr", pt)
+        mx := NumGet(pt, 0, "Int"), my := NumGet(pt, 4, "Int")
+        if down && !this.wasDown {
+            this.dragMode := 0
+            if this.Inside(this.sv, mx, my)
+                this.dragMode := 1
+            else if this.Inside(this.hb, mx, my)
+                this.dragMode := 2
+            else if this.Inside(this.pl, mx, my)
+                this.PickPal(mx, my)
+            else {
+                this.g.GetClientPos(, , &cw, &ch)
+                if mx < 0 || my < 0 || mx >= cw || my >= ch {
+                    this.wasDown := true
+                    this.Close(true)
+                    return
+                }
+            }
+        }
+        if down && this.dragMode
+            this.Drag(mx, my)
+        else if !down && this.dragMode {
+            this.dragMode := 0
+            this.Paint(true)
+        }
+        this.wasDown := down
+    }
+
+    static Drag(mx, my) {
+        if this.dragMode = 1 {
+            this.sv.GetPos(&x, &y, &w, &h)
+            ns := Min(1, Max(0, (mx - x) / w))
+            nv := 1 - Min(1, Max(0, (my - y) / h))
+            if ns = this.s && nv = this.v
+                return
+            this.s := ns, this.v := nv
+        } else {
+            this.hb.GetPos(&x, &y, &w)
+            nh := Min(359.99, Max(0, (mx - x) / w * 360))
+            if nh = this.h
+                return
+            this.h := nh
+        }
+        this.Apply(true)
+    }
+
+    static PickPal(mx, my) {
+        this.pl.GetPos(&x, &y, &w, &h)
+        sc := A_ScreenDPI / 96
+        for i, c in this.Cols {
+            r := this.PalRect(i, w, h, sc)
+            if mx >= x + r[1] && mx < x + r[1] + r[3] && my >= y + r[2] && my < y + r[2] + r[3] {
+                h0 := this.h, s0 := 0.0, v0 := 0.0
+                this.Rgb2Hsv(Integer("0x" c), &h0, &s0, &v0)
+                this.h := h0, this.s := s0, this.v := v0
+                this.Apply()
+                return
+            }
+        }
+    }
+
+    static Apply(quick := false) {
+        hex := Format("{:06X}", this.Hsv2Rgb(this.h, this.s, this.v))
+        this.hexNow := hex
+        this.eh.Value := hex
+        this.ed.Value := hex
+        this.Paint(!quick)
+        ThemeDlg.Prev()
+    }
+
+    static OnHex() {
+        if !this.g
+            return
+        t := StrUpper(LTrim(Trim(this.eh.Value), "#"))
+        if t = this.hexNow || !Th.IsHex(t)
+            return
+        h := this.h, s := 0.0, v := 0.0
+        this.Rgb2Hsv(Integer("0x" t), &h, &s, &v)
+        this.h := h, this.s := s, this.v := v
+        this.hexNow := t
+        this.ed.Value := t
+        this.Paint(true)
+        ThemeDlg.Prev()
+    }
+
+    static Paint(all := true) {
+        c := Th.c.card
+        this.sv.GetPos(, , &w, &h)
+        Gfx.SetImage(this.sv, Gfx.Render(w, h, (cx) => ColorPick.DrawSV(cx), c))
+        this.hb.GetPos(, , &w, &h)
+        Gfx.SetImage(this.hb, Gfx.Render(w, h, (cx) => ColorPick.DrawHue(cx), c))
+        this.sw.GetPos(, , &w, &h)
+        Gfx.SetImage(this.sw, Gfx.Render(w, h, (cx) => ColorPick.DrawSw(cx), c))
+        if all {
+            this.pl.GetPos(, , &w, &h)
+            Gfx.SetImage(this.pl, Gfx.Render(w, h, (cx) => ColorPick.DrawPal(cx), c))
+        }
+    }
+
+    static DrawSV(cx) {
+        s := cx.s, w := cx.w, h := cx.h, gr := cx.gr
+        rgb := this.Hsv2Rgb(this.h, this.s, this.v)
+        hc := 0xFF000000 | this.Hsv2Rgb(this.h, 1, 1)
+        r := 10 * s
+        this.GradRR(gr, 0, 0, w, h, r, 0, 0, w, 0, 0xFFFFFFFF, hc)
+        this.GradRR(gr, 0, 0, w, h, r, 0, 0, 0, h, 0x00000000, 0xFF000000)
+        Gfx.StrokeRR(gr, 0.5, 0.5, w - 1, h - 1, r, Th.c.line, 1)
+        kr := 7 * s
+        px := this.s * w, py := (1 - this.v) * h
+        Gfx.StrokeEllipse(gr, px - kr, py - kr, 2 * kr, 0x80000000, 3.5 * s)
+        Gfx.StrokeEllipse(gr, px - kr, py - kr, 2 * kr, 0xFFFFFFFF, 2 * s)
+        Gfx.FillEllipse(gr, px - kr + 2.5 * s, py - kr + 2.5 * s, 2 * kr - 5 * s, 0xFF000000 | rgb)
+    }
+
+    static DrawHue(cx) {
+        s := cx.s, w := cx.w, h := cx.h, gr := cx.gr
+        bh := 10 * s
+        this.GradRR(gr, 0, (h - bh) / 2, w, bh, bh / 2, 0, 0, w, 0, 0xFFFF0000, 0xFFFF0000, this.HueCols)
+        kd := h - 1 * s
+        kx := Min(Max(this.h / 360 * w, kd / 2), w - kd / 2)
+        hc := 0xFF000000 | this.Hsv2Rgb(this.h, 1, 1)
+        Gfx.FillEllipse(gr, kx - kd / 2, (h - kd) / 2, kd, 0xFFFFFFFF)
+        Gfx.FillEllipse(gr, kx - kd / 2 + 3 * s, (h - kd) / 2 + 3 * s, kd - 6 * s, hc)
+        Gfx.StrokeEllipse(gr, kx - kd / 2 + 0.5, (h - kd) / 2 + 0.5, kd - 1, 0x40000000, 1)
+    }
+
+    static DrawSw(cx) {
+        s := cx.s
+        rgb := this.Hsv2Rgb(this.h, this.s, this.v)
+        Gfx.FillRR(cx.gr, 0, 0, cx.w, cx.h, 10 * s, 0xFF000000 | rgb)
+        Gfx.StrokeRR(cx.gr, 0.5, 0.5, cx.w - 1, cx.h - 1, 10 * s, Th.c.line2, 1)
+    }
+
+    static DrawPal(cx) {
+        s := cx.s, gr := cx.gr
+        for i, c in this.Cols {
+            r := this.PalRect(i, cx.w, cx.h, s)
+            Gfx.FillRR(gr, r[1], r[2], r[3], r[3], 7 * s, 0xFF000000 | Integer("0x" c))
+            if c = this.hexNow {
+                Gfx.StrokeRR(gr, r[1] + 1.5 * s, r[2] + 1.5 * s, r[3] - 3 * s, r[3] - 3 * s, 5.5 * s, 0x99000000, 3)
+                Gfx.StrokeRR(gr, r[1] + 1.5 * s, r[2] + 1.5 * s, r[3] - 3 * s, r[3] - 3 * s, 5.5 * s, 0xFFFFFFFF, 1.5)
+            } else
+                Gfx.StrokeRR(gr, r[1] + 0.5, r[2] + 0.5, r[3] - 1, r[3] - 1, 7 * s, Th.c.line, 1)
+        }
+    }
+}
+
+class ThemeDlg {
+    static g := 0, eName := 0, eBg := 0, eAcc := 0, eSide := 0, eCard := 0, eBar := 0, seg := 0, pvCtl := 0
+    static cur := 0, lastClick := 0
+
+    static Hex(d, k) => (d && d.HasProp(k) && IsInteger(d.%k%)) ? Format("{:06X}", d.%k%) : ""
+
+    static Field(g, x, y, cap, val, ph) {
+        UI.Label(g, x, y, 182, 20, cap, Th.s.dim, "s10 norm", Th.s.card)
+        e := UI.Input(g, x, y + 22, 140, 38, val, "Limit7", false, Th.c.card)
+        ed := e.edit
+        if ph != ""
+            SendMessage(0x1501, 1, StrPtr(ph), ed)
+        ed.OnEvent("Change", (*) => ThemeDlg.Prev())
+        UI.Btn(g, x + 146, y + 22, 36, 38, "", (*) => ThemeDlg.Pick(ed), "g", Th.c.card, "palette")
+        return ed
+    }
+
+    static Open(d := 0) {
+        this.Close(false)
+        S := Settings
+        isNew := !d
+        this.cur := d
+        g := Gui("-Caption +Border +Owner" S.g.Hwnd)
+        g.BackColor := Th.s.card
+        g.MarginX := 0, g.MarginY := 0
+        W := 430
+        H := 616
+        this.g := g
+        UI.Label(g, 24, 18, 320, 34, isNew ? "Своя тема" : "Изменить тему", Th.s.hi, "s14 bold", Th.s.card)
+        UI.Btn(g, W - 52, 20, 28, 28, "", () => ThemeDlg.Close(), "ghost", Th.c.card, "close")
+
+        UI.Label(g, 24, 56, 200, 20, "Название", Th.s.dim, "s10 norm", Th.s.card)
+        e1 := UI.Input(g, 24, 76, 382, 38, isNew ? "" : d.name, "", false, Th.c.card)
+        this.eName := e1.edit
+        SendMessage(0x1501, 1, StrPtr("Например: Лес"), e1.edit)
+        e1.edit.OnEvent("Change", (*) => ThemeDlg.Prev())
+
+        UI.Label(g, 24, 122, 200, 20, "Тип", Th.s.dim, "s10 norm", Th.s.card)
+        this.seg := UI.Seg(g, 24, 142, 382, 34, ["Тёмная", "Светлая"], (!isNew && d.kind = "light") ? 2 : 1, Th.c.card)
+        this.seg.OnEvent("Click", (*) => ThemeDlg.Prev())
+        this.seg.OnEvent("DoubleClick", (*) => ThemeDlg.Prev())
+
+        this.eBg := this.Field(g, 24, 186, "Цвет фона", isNew ? "1E1E1E" : Format("{:06X}", d.bg), "")
+        this.eAcc := this.Field(g, 224, 186, "Акцент", isNew ? "4F8CFF" : Format("{:06X}", d.acc), "")
+        this.eSide := this.Field(g, 24, 254, "Боковая панель", this.Hex(d, "side"), "авто")
+        this.eCard := this.Field(g, 224, 254, "Карточки", this.Hex(d, "card"), "авто")
+        this.eBar := this.Field(g, 24, 322, "Шапка и подвал", this.Hex(d, "bar"), "авто")
+        UI.Label(g, 224, 344, 182, 38, "Пусто — подбирается сам", Th.s.dim2, "s9 norm", Th.s.card)
+
+        UI.Label(g, 24, 390, 382, 18, "Так будет выглядеть тема", Th.s.dim, "s10 norm", Th.s.card)
+        this.pvCtl := g.Add("Text", "x24 y412 w382 h136 +0xE", "")
+
+        btns := [[isNew ? "Создать и применить" : "Применить", () => ThemeDlg.Submit(), "p"], ["Отмена", () => ThemeDlg.Close(), "g"]]
+        if !isNew && d.HasProp("edited") && d.edited
+            btns.Push(["Сбросить", () => ThemeDlg.Reset(), "g"])
+        gap := 8
+        bw := Floor((382 - gap * (btns.Length - 1)) / btns.Length)
+        for i, b in btns
+            UI.Btn(g, 24 + (i - 1) * (bw + gap), 562, bw, 40, b[1], b[2], b[3], Th.c.card)
+
+        UI.ApplyZ(g)
+        UI.Frame(g)
+        g.OnEvent("Escape", (*) => ThemeDlg.Close())
+        g.OnEvent("Close", (*) => ThemeDlg.Close())
+        Hover.Start(g)
+        S.g.GetPos(&sx, &sy, &sw, &sh)
+        sc := A_ScreenDPI / 96
+        S.g.Opt("+Disabled")
+        g.Show(Format("w{} h{} x{} y{}", W, H, sx + Round((sw - W * sc) / 2), sy + Round((sh - H * sc) / 2)))
+        this.Prev()
+        e1.edit.Focus()
+    }
+
+    static Close(refocus := true) {
+        if !this.g
+            return
+        ColorPick.Close()
+        g := this.g
+        this.g := 0
+        this.pvCtl := 0
+        Hover.Stop(g)
+        Hover.RemoveGui(g)
+        UI.Forget(g)
+        try Settings.g.Opt("-Disabled")
+        try g.Destroy()
+        if refocus
+            try WinActivate("ahk_id " Settings.g.Hwnd)
+    }
+
+    static Read(quiet := false) {
+        bg := LTrim(Trim(this.eBg.Value), "#")
+        acc := LTrim(Trim(this.eAcc.Value), "#")
+        if !Th.IsHex(bg) || !Th.IsHex(acc) {
+            if !quiet
+                Toast("Цвета — в формате RRGGBB, например 1E1E1E")
+            return 0
+        }
+        d := {name: Trim(this.eName.Value), kind: (UI.SegGet(this.seg) = 2) ? "light" : "dark"
+            , bg: Integer("0x" bg), acc: Integer("0x" acc)}
+        for pair in [["side", this.eSide], ["card", this.eCard], ["bar", this.eBar]] {
+            k := pair[1]
+            v := LTrim(Trim(pair[2].Value), "#")
+            if v != "" && !Th.IsHex(v) {
+                if !quiet
+                    Toast("Цвета — в формате RRGGBB, например 1E1E1E")
+                return 0
+            }
+            d.%k% := (v = "") ? "" : Integer("0x" v)
+        }
+        return d
+    }
+
+    static Prev() {
+        if !this.g || !this.pvCtl
+            return
+        d := this.Read(true)
+        if !d
+            return
+        this.pvCtl.GetPos(, , &w, &h)
+        Gfx.SetImage(this.pvCtl, Gfx.ThemeMockBitmap(w, h, Th.Argb(Th.Pal(d)), Th.c.card, d.name))
+    }
+
+    static Pick(ed) {
+        if !this.g
+            return
+        ColorPick.Open(ed)
+    }
+
+    static Submit() {
+        if A_TickCount - this.lastClick < 450
+            return
+        this.lastClick := A_TickCount
+        if Trim(this.eName.Value) = "" {
+            Toast("Введи название темы")
+            return
+        }
+        d := this.Read(false)
+        if !d
+            return
+        cur := this.cur
+        this.Close(false)
+        if cur {
+            d.id := cur.id
+            Th.Save(d)
+            Th.Reapply(d.id)
+        } else {
+            id := Th.AddCustom(d.name, d.kind, d.bg, d.acc, d.side, d.card, d.bar)
+            Th.Choose(id)
+        }
+    }
+
+    static Reset() {
+        cur := this.cur
+        if !cur
+            return
+        this.Close(false)
+        Th.ResetEdit(cur.id)
+        if Th.id = cur.id
+            Th.Reapply(cur.id)
+        else {
+            ThemePage.Refresh()
+            Toast("Тема сброшена")
+        }
+    }
+}
+
+class FirstRun {
+    static g := 0, male := 0, female := 0, goal := 0, dis := 0, disGA := 0, disZGA := 0
+
+    static Show() {
+        if IniRead(INI_FILE, "InitialSetup", "Complete", 0) = 1
+            return
+        Settings.g.Opt("+Disabled")
+        g := Gui("-Caption +Border +Owner" Settings.g.Hwnd " +AlwaysOnTop")
+        g.BackColor := UI.BG
+        g.MarginX := 0, g.MarginY := 0
+        this.g := g
+
+        head := g.Add("Text", "x0 y0 w650 h44 +0xE +0x100", "")
+        Gfx.SetImage(head, Gfx.HeadBitmap(650, 44))
+        minFn := (*) => Settings.g.Minimize()
+        clsFn := (*) => ExitApp()
+        bMin := UI.Btn(g, 560, 0, 40, 43, "", minFn, "min", Th.c.bar)
+        bCls := UI.Btn(g, 600, 0, 36, 43, "", clsFn, "close", Th.c.bar)
+        UI.Drag(head, g, [[bMin, minFn], [bCls, clsFn]])
+        UI.ToBack(head)
+
+        UI.Label(g, 24, 62, 602, 34, "Обязательная первоначальная настройка", Th.s.hi, "s16 bold")
+        UI.Label(g, 24, 99, 602, 44, "Укажите данные для работы биндера. После сохранения их можно изменить в настройках.", Th.s.dim, "s10 norm")
+
+        UI.Card(g, 24, 156, 602, 102, "1. ВЫБЕРИТЕ ВАШ ПОЛ")
+        gender := []
+        this.male := UI.Radio(g, 42, 202, 140, 42, "Мужской", Cfg.Gender = 1, gender, "male")
+        this.female := UI.Radio(g, 194, 202, 140, 42, "Женский", Cfg.Gender = 2, gender, "female")
+
+        UI.Card(g, 24, 270, 602, 92, "2. УКАЖИТЕ ДНЕВНУЮ НОРМУ")
+        this.goal := UI.Input(g, 42, 311, 140, 36, Cfg.Goal, "Number", false, Th.c.card).edit
+        UI.Label(g, 194, 314, 150, 28, "репортов", Th.s.dim, "s10 norm", Th.s.card)
+
+        UI.Card(g, 24, 374, 602, 146, "3. УКАЖИТЕ ДИСКОРДЫ")
+        UI.Label(g, 42, 413, 175, 22, "Ваш Discord", Th.s.dim, "s10 norm", Th.s.card)
+        UI.Label(g, 237, 413, 175, 22, "Discord ГА", Th.s.dim, "s10 norm", Th.s.card)
+        UI.Label(g, 432, 413, 175, 22, "Discord зГА", Th.s.dim, "s10 norm", Th.s.card)
+        this.dis := UI.Input(g, 42, 439, 175, 36, Cfg.Dis, "", false, Th.c.card).edit
+        this.disGA := UI.Input(g, 237, 439, 175, 36, Cfg.DisGA, "", false, Th.c.card).edit
+        this.disZGA := UI.Input(g, 432, 439, 175, 36, Cfg.DisZGA, "", false, Th.c.card).edit
+
+        UI.Label(g, 24, 528, 602, 24, "Биндер создаёт папку resourcesAHK с файлом Settings.ini для сохранённых настроек.", Th.s.dim, "s9 norm")
+        UI.Btn(g, 198, 554, 254, 42, "Закрыть и сохранить", () => FirstRun.Save(), "p")
+        UI.ApplyZ(g)
+        UI.Frame(g)
+        g.OnEvent("Close", (*) => ExitApp())
+        g.OnEvent("Escape", (*) => ExitApp())
+        Hover.Start(g)
+        g.Show("w650 h610")
+    }
+
+    static Save() {
+        if !UI.TogGet(this.male) && !UI.TogGet(this.female) {
+            this.Error("Выберите пол персонажа.")
+            return
+        }
+        goal := Trim(this.goal.Value)
+        if !IsInteger(goal) || Integer(goal) < 1 {
+            this.Error("Укажите дневную норму числом больше нуля.")
+            this.goal.Focus()
+            return
+        }
+        discord := [Trim(this.dis.Value), Trim(this.disGA.Value), Trim(this.disZGA.Value)]
+        fields := [this.dis, this.disGA, this.disZGA]
+        for i, value in discord {
+            if value = "" {
+                this.Error("Заполните все три поля Discord.")
+                fields[i].Focus()
+                return
+            }
+        }
+        Cfg.Gender := UI.TogGet(this.male) ? 1 : 2
+        Cfg.Goal := Integer(goal)
+        Cfg.Dis := discord[1]
+        Cfg.DisGA := discord[2]
+        Cfg.DisZGA := discord[3]
+        try {
+            Cfg.Save()
+            IniWrite(1, INI_FILE, "InitialSetup", "Complete")
+            TrgStore.Sync()
+        } catch as e {
+            this.Error("Не удалось сохранить настройки: " e.Message)
+            return
+        }
+        Hover.Stop(this.g)
+        Hover.RemoveGui(this.g)
+        this.g.Destroy()
+        this.g := 0
+        Settings.g.Opt("-Disabled")
+        Settings.Revert(false)
+        Settings.MainRefresh()
+        WinActivate("ahk_id " Settings.g.Hwnd)
+    }
+
+    static Error(message) {
+        this.g.Opt("+OwnDialogs")
+        MsgBox(message, "Первоначальная настройка", "Icon!")
+    }
+}
+
+class Clicker {
+    static hotkey := "", timer := 0, running := false
+    static ignoreFirstLeftUp := false
+    static mouseInput := 0, mouseInputSize := 0
+
+    static Active() => WinActive("ahk_exe GTA5.exe")
+
+    static Apply() {
+        this.Stop()
+        HotIf(HotCond("clickerGame", (*) => Clicker.Active()))
+        if this.hotkey != ""
+            try Hotkey(this.hotkey, "Off")
+        this.hotkey := ""
+        if Cfg.ClickerEnabled && Cfg.ClickerKey != "" {
+            key := "$~*" Cfg.ClickerKey
+            try {
+                Hotkey(key, (*) => Clicker.Start(), "On")
+                this.hotkey := key
+            } catch {
+                Toast("Не удалось назначить кнопку кликера: " UI.Pretty(Cfg.ClickerKey))
+            }
+        }
+        HotIf()
+        Overlay.SetActive(Overlay.active)
+    }
+
+    static Stop() {
+        if this.timer
+            SetTimer(this.timer, 0)
+        this.running := false
+    }
+
+    static Start() {
+        if !Cfg.ClickerEnabled || !this.Active()
+            return
+        key := RegExReplace(Cfg.ClickerKey, "^[+!^#]+")
+        if !GetKeyState(key, "P")
+            return
+        if Cfg.ClickerMode = "toggle" && this.running {
+            this.Stop()
+            KeyWait(key)
+            return
+        }
+        if this.running
+            return
+        this.running := true
+        if !this.timer
+            this.timer := () => Clicker.Tick()
+        this.Tick()
+        if this.running
+            SetTimer(this.timer, Cfg.ClickerInterval)
+        if Cfg.ClickerMode = "toggle"
+            KeyWait(key)
+    }
+
+    static Tick() {
+        key := RegExReplace(Cfg.ClickerKey, "^[+!^#]+")
+        if !this.Active() || (Cfg.ClickerMode = "hold" && !GetKeyState(key, "P")) {
+            this.Stop()
+            return
+        }
+        this.SendClick()
+    }
+
+    static SendClick() {
+        if !this.mouseInput {
+            this.mouseInputSize := A_PtrSize = 8 ? 40 : 28
+            flags := A_PtrSize = 8 ? 20 : 16
+            this.mouseInput := Buffer(this.mouseInputSize * 2, 0)
+            NumPut("UInt", 0x2, this.mouseInput, flags)
+            NumPut("UInt", 0x4, this.mouseInput, this.mouseInputSize + flags)
+        }
+        DllCall("user32\SendInput", "UInt", 2, "Ptr", this.mouseInput.Ptr, "Int", this.mouseInputSize, "UInt")
+    }
+
+    static CaptureMouse(wParam, lParam, msg, hwnd) {
+        if !UI.ih
+            return
+        if !WinActive("ahk_id " Settings.g.Hwnd)
+            return
+        if msg = 0x202 && this.ignoreFirstLeftUp {
+            this.ignoreFirstLeftUp := false
+            return
+        }
+        switch msg {
+        case 0x202: key := "LButton"
+        case 0x205: key := "RButton"
+        case 0x208: key := "MButton"
+        case 0x20C: key := ((wParam >> 16) & 0xFFFF) = 1 ? "XButton1" : "XButton2"
+        default: return
+        }
+        mods := ""
+        if GetKeyState("Ctrl")
+            mods .= "^"
+        if GetKeyState("Alt")
+            mods .= "!"
+        if GetKeyState("Shift")
+            mods .= "+"
+        if GetKeyState("LWin") || GetKeyState("RWin")
+            mods .= "#"
+        UI.capKey := mods key
+        SetTimer(() => Clicker.FinishMouseCapture(), -1)
+        return 0
+    }
+
+    static FinishMouseCapture() {
+        if UI.ih
+            UI.ih.Stop()
+    }
+}
+
+TrimMem(force := false) {
+    ; if FastRep.on || Clicker.running || Issue.running || FirstRun.g
+    if Clicker.running || Issue.running || FirstRun.g
+        return
+    if !force {
+        try {
+            if Settings.g && DllCall("IsWindowVisible", "Ptr", Settings.g.Hwnd)
+                return
+        }
+    }
+    try DllCall("psapi\EmptyWorkingSet", "Ptr", DllCall("GetCurrentProcess", "Ptr"))
+}
+
+class ChatBinds {
+    static items := [], reg := []
+    static CustomFile => DATA_DIR "\custombinds.ini"
+    static HideFile => DATA_DIR "\hiddenbinds.ini"
+    static ManualBuiltins := Map(3, true, 4, true, 6, true, 7, true, 10, true)
+
+    static Defaults() {
+        return [
+            ["Удалить транспорт", "/delveh"], ["Вкл/выкл gm", "/gm"],
+            ["Вакцина", "/ainfect  0{Left 2}"], ["ТП авто к себе", "/getcar "],
+            ["ТП на метку", "/mtp"], ["Воскресить игрока", "/rescue "],
+            ["Убить игрока", "/hp  0{Left 2}"], ["Вкл/выкл chide", "/chide"],
+            ["Вкл/выкл zzdebug", "/zzdebug"], ["ТП игрока к себе", "/gh "],
+            ["Выкл слежку", "/specoff"], ["Отключить погоду", "/setweatherlocal extrasunny"],
+            ["Включить день", "/settimelocal 10 00 00"]
+        ]
+    }
+
+    static Load() {
+        this.items := []
+        defs := this.Defaults()
+        legacyCount := ReadInt("Chat Binds", "Count", -1)
+        for i, d in defs {
+            this.items.Push({name: d[1], cmd: d[2], key: "", builtIn: true
+                , sendNow: !this.ManualBuiltins.Has(i)
+                , hide: IniRead(this.HideFile, "Binds", "Hide" i, "0") = "1"})
+        }
+        customCount := FileExist(this.CustomFile) ? IniRead(this.CustomFile, "Binds", "Count", 0) : -1
+        customCount := IsInteger(customCount) ? Integer(customCount) : 0
+        if customCount >= 0 {
+            loop Min(customCount, 100 - defs.Length) {
+                name := IniRead(this.CustomFile, "Binds", "Name" A_Index, "")
+                cmd := IniRead(this.CustomFile, "Binds", "Command" A_Index, "")
+                mode := IniRead(this.CustomFile, "Binds", "SendNow" A_Index, "1")
+                hide := IniRead(this.CustomFile, "Binds", "Hide" A_Index, "0") = "1"
+                if name != "" && cmd != ""
+                    this.items.Push({name: name, cmd: cmd, key: "", builtIn: false, sendNow: mode = "1", hide: hide})
+            }
+        } else if legacyCount >= 0 {
+            loop Min(legacyCount, 100) {
+                builtIn := IniRead(INI_FILE, "Chat Binds", "Builtin" A_Index, "")
+                if builtIn = "1" || (builtIn = "" && A_Index <= defs.Length)
+                    continue
+                name := IniRead(INI_FILE, "Chat Binds", "Name" A_Index, "")
+                cmd := IniRead(INI_FILE, "Chat Binds", "Command" A_Index, "")
+                mode := IniRead(INI_FILE, "Chat Binds", "SendNow" A_Index, "")
+                if name != "" && cmd != ""
+                    this.items.Push({name: name, cmd: cmd, key: "", builtIn: false
+                        , sendNow: mode = "" ? !RegExMatch(cmd, "\{Left \d+\}$") : mode = "1", hide: false})
+            }
+        }
+        clearedKey := false
+        for i, d in this.items {
+            oldKey := IniRead(INI_FILE, "Chat Binds", "Key" i, "")
+            d.key := IniRead(INI_FILE, "Chat Bind Keys", "Key" i, oldKey)
+            if d.hide && d.key != "" {
+                d.key := ""
+                clearedKey := true
+            }
+        }
+        if legacyCount >= 0 || clearedKey
+            this.Save()
+        legacyModes := DATA_DIR "\bindmodes.ini"
+        if FileExist(legacyModes)
+            try FileDelete(legacyModes)
+    }
+
+    static Save() {
+        DirCreate(DATA_DIR)
+        for d in this.items {
+            if d.hide
+                d.key := ""
+        }
+        defs := this.Defaults()
+        customCount := this.items.Length - defs.Length
+        if customCount {
+            temp := this.CustomFile ".tmp"
+            if FileExist(temp)
+                FileDelete(temp)
+            IniWrite(customCount, temp, "Binds", "Count")
+            loop customCount {
+                d := this.items[defs.Length + A_Index]
+                IniWrite(d.name, temp, "Binds", "Name" A_Index)
+                IniWrite(d.cmd, temp, "Binds", "Command" A_Index)
+                IniWrite(d.sendNow ? 1 : 0, temp, "Binds", "SendNow" A_Index)
+                IniWrite(d.hide ? 1 : 0, temp, "Binds", "Hide" A_Index)
+            }
+            FileMove(temp, this.CustomFile, 1)
+        } else if FileExist(this.CustomFile)
+            FileDelete(this.CustomFile)
+        hiddenCount := 0
+        temp := this.HideFile ".tmp"
+        if FileExist(temp)
+            FileDelete(temp)
+        loop defs.Length {
+            if this.items[A_Index].hide {
+                IniWrite(1, temp, "Binds", "Hide" A_Index)
+                hiddenCount++
+            }
+        }
+        if hiddenCount
+            FileMove(temp, this.HideFile, 1)
+        else if FileExist(this.HideFile)
+            FileDelete(this.HideFile)
+        try IniDelete(INI_FILE, "Chat Bind Keys")
+        for i, d in this.items {
+            if d.key != ""
+                IniWrite(d.key, INI_FILE, "Chat Bind Keys", "Key" i)
+        }
+        try IniDelete(INI_FILE, "Chat Binds")
+        this.Apply()
+    }
+
+    static Apply() {
+        HotIf(HotCond("chatBindsGame", (*) => Clicker.Active()))
+        for key in this.reg
+            try Hotkey(key, "Off")
+        this.reg := []
+        for i, d in this.items {
+            if d.key = "" || d.hide
+                continue
+            key := "$" d.key
+            try {
+                Hotkey(key, ChatBinds.Run.Bind(ChatBinds, i), "On")
+                this.reg.Push(key)
+            } catch {
+                Toast("Не удалось назначить клавишу: " UI.Pretty(d.key))
+            }
+        }
+        HotIf()
+    }
+
+    static Run(i, *) {
+        if !this.items.Has(i) || !Clicker.Active()
+            return
+        if i = 11 {
+            Act_SpecOff()
+            return
+        }
+        cmd := this.items[i].cmd
+        left := 0
+        if RegExMatch(cmd, "\{Left (\d+)\}$", &m) {
+            left := Min(Integer(m[1]), 20)
+            cmd := SubStr(cmd, 1, StrLen(cmd) - StrLen(m[0]))
+        }
+        LayoutEN()
+        Send("{T}")
+        Sleep(300)
+        SendInput("{Text}" cmd)
+        if this.items[i].sendNow
+            SendInput("{Enter}")
+        else if left
+            SendInput("{Left " left "}")
+    }
+}
+
+class Binds {
+    static reg := []
+
+    static Defs() {
+        return [
+            {id: 0, fn: (*) => Popup.Toggle()},
+            {id: 1, fn: (*) => Act_Vhod()},
+            {id: 2, fn: (*) => Act_RepMinus()},
+            {id: 3, fn: (*) => Act_RepPlus()},
+            {id: 4, fn: (*) => Act_Strel()},
+            {id: 5, fn: (*) => Act_AR()},
+            {id: 6, fn: (*) => Act_Derb()},
+            {id: 7, fn: (*) => Act_Vb()},
+            {id: 8, fn: (*) => Act_Issue()},
+            {id: 10, fn: (*) => Act_FamStart()},
+            {id: 11, fn: (*) => Act_FamList()},
+            {id: 12, fn: (*) => Act_FamStop()},
+            {id: 13, fn: (*) => Act_FamContinue()},
+            {id: 14, fn: (*) => Act_FamDelete()},
+            {id: 15, fn: (*) => Act_FEventOn()},
+            {id: 16, fn: (*) => Act_FEventOff()}
+        ]
+    }
+
+    static Apply() {
+        for key in this.reg {
+            try Hotkey(key, "Off")
+        }
+        this.reg := []
+        for d in this.Defs() {
+            key := (d.id = 0) ? Cfg.MenuKey : Cfg.Keys.Get(d.id, "")
+            if key = ""
+                continue
+            try {
+                Hotkey(key, d.fn, "On")
+                this.reg.Push(key)
+            } catch {
+                Toast("Не удалось назначить клавишу: " UI.Pretty(key))
+            }
+        }
+    }
+
+    static Fixed() {
+        ; Hotkey("F10", (*) => FastRep.Toggle())
+        ; Hotkey("!9", (*) => FastRep.ToggleLong())
+        Hotkey("^F9", (*) => Reload())
+        Hotkey("^F10", (*) => ExitApp())
+    }
+}
+
+SetupTray() {
+    A_TrayMenu.Delete()
+    A_TrayMenu.Add("Показать", (*) => Settings.Show())
+    A_TrayMenu.Add("Быстрое меню", (*) => Popup.Open("main"))
+    A_TrayMenu.Add("Перезагрузить", (*) => Reload())
+    A_TrayMenu.Add("Скрыть", (*) => Settings.Hide())
+    A_TrayMenu.Add("Закрыть", (*) => ExitApp())
+    A_TrayMenu.Default := "Показать"
+    A_IconTip := "Admin Binder"
+}
+
+
+HS("Телепорты", ".авиан", "/ctp 3024 -4558 15")
+HS("Телепорты", ".ам", "/ctp -1895.23 2027.19 141")
+HS("Телепорты", ".аод", "/ctp 1995.99 3062.44 47.06")
+HS("Телепорты", ".аш", "/ctp -910 -2042 10")
+HS("Телепорты", ".ашан", "/ctp 2732 3483 74")
+HS("Телепорты", ".багама", "/ctp -1391.30 -585.35 30")
+HS("Телепорты", ".балас", "/ctp -70.06 -1824.64 26.94")
+HS("Телепорты", ".банк", "/ctp 315 -277 54")
+HS("Телепорты", ".бк", "/ctp 500.44 109.79 96.49")
+HS("Телепорты", ".бладс", "/ctp 496 -1330 29.40")
+HS("Телепорты", ".бункер", "/ctp 2147.91, 2921.0, -61.9")
+HS("Телепорты", ".бункеро", "/ctp 899.5518 -3246.038 -98.04907")
+HS("Телепорты", ".ваг", "/ctp 967 -1817 31")
+HS("Телепорты", ".ванила", "/ctp 131.33 -1302.93 29.23")
+HS("Телепорты", ".визл", "/ctp -593 -929 24")
+HS("Телепорты", ".гаражгг", "/ctp 405.9228, -954.1149, -99.6627")
+HS("Телепорты", ".гг", "/ctp -292 -1930 30.138")
+HS("Телепорты", ".гов", "/ctp -534.70 -222.07 37.60")
+HS("Телепорты", ".емска", "/ctp 275.446, -1361.11, 24.5378")
+HS("Телепорты", ".бол", "/ctp 1184 -1548 41")
+HS("Телепорты", ".инт1", "/ctp -146.93 -595.68 166.43")
+HS("Телепорты", ".инт10", "/ctp 2479.61 -272.62 -58.64")
+HS("Телепорты", ".инт11", "/ctp 2521.91 -269.01 -39.73")
+HS("Телепорты", ".инт12", "/ctp 2491.74 -246.01 -55.73")
+HS("Телепорты", ".инт13", "/ctp 2154.34 2916.8 -84.9")
+HS("Телепорты", ".инт14", "/ctp -1506.631 -2995.622 -82.207")
+HS("Телепорты", ".инт16", "/ctp 561.89 -446.65 -69.65")
+HS("Телепорты", ".инт4", "/ctp 2521 -234 -71")
+HS("Телепорты", ".инт5", "/ctp 2540 -269 -59")
+HS("Телепорты", ".инт6", "/ctp 303 -995 -94")
+HS("Телепорты", ".инт7", "/ctp 227 -986 -99")
+HS("Телепорты", ".инт8", "/ctp -3000 70 12")
+HS("Телепорты", ".инт9", "/ctp 2532.13 -277.68 -65.33")
+HS("Телепорты", ".ириш", "/ctp -3022 105 11.30")
+HS("Телепорты", ".каз", "/ctp 923.161 47.937 81.106")
+HS("Телепорты", ".кайо", "/ctp 4488.58 -4493.52 4")
+HS("Телепорты", ".касатка", "/ctp 514.33, 4886.18, -62.59")
+HS("Телепорты", ".лкн", "/ctp 1385 1154 114.40")
+HS("Телепорты", ".лост", "/ctp 969.84 -128.40 74.40")
+HS("Телепорты", ".лспд", "/ctp 429 -980 30.50")
+HS("Телепорты", ".мара", "/ctp 991.3318 -2541.4946 28.2858")
+HS("Телепорты", ".маркет", "/ctp -2353 295 170")
+HS("Телепорты", ".мейз", "/ctp -75 -818 326")
+HS("Телепорты", ".мекс", "/ctp 381.03 23.12 91.40")
+HS("Телепорты", ".мол", "/ctp 61.67 -1751.80 47")
+HS("Телепорты", ".мэр", "/ctp -534.70 -222.07 37.60")
+HS("Телепорты", ".особняк", "/ctp 5011.070 -5750.629 32.853")
+HS("Телепорты", ".офис", "/ctp -60 -787 44")
+HS("Телепорты", ".офис2", "/ctp -106 -612 36")
+HS("Телепорты", ".офис3", "/ctp -1589 -545 35")
+HS("Телепорты", ".офис4", "/ctp -1378 -508 33")
+HS("Телепорты", ".палето", "/ctp -229.238 6108.973 75.349")
+HS("Телепорты", ".пд", "/ctp 429 -980 30.50")
+HS("Телепорты", ".ричман", "/ctp -1927.219 358.418 103.399")
+HS("Телепорты", ".рм", "/ctp -1526 858 181")
+HS("Телепорты", ".рокфорд", "/ctp -78.035 995.733 247.247")
+HS("Телепорты", ".рынок", "/ctp -1245 -1472 4")
+HS("Телепорты", ".сбалас", "/ctp -75.705 -1811.187 26.942")
+HS("Телепорты", ".сбладс", "/ctp 510 -1377 24")
+HS("Телепорты", ".сваг", "/ctp 961 -1856 24")
+HS("Телепорты", ".свн", "/ctp -594.387 -929.585 32.525")
+HS("Телепорты", ".сгов", "/ctp -533 -176 43")
+HS("Телепорты", ".сдпб", "/ctp -452 5999 27")
+HS("Телепорты", ".ссд", "/ctp 1870 3696 29")
+HS("Телепорты", ".семс", "/ctp 1135 -1544 35")
+HS("Телепорты", ".серв", "/ctp 2168.0, 2920.0, -84.0")
+HS("Телепорты", ".сир", "/ctp -2956.760 42.077 7.964")
+HS("Телепорты", ".скайо", "/ctp 4995 -5739 19")
+HS("Телепорты", ".слкн", "/ctp 1397.579 1141.242 107.02")
+HS("Телепорты", ".смара", "/ctp 1037 -2552 28")
+HS("Телепорты", ".спд", "/ctp 463 -1006 30")
+HS("Телепорты", ".срм", "/ctp -1512.286 841.529 177.000")
+HS("Телепорты", ".сфз", "/ctp -2270 3284 30")
+HS("Телепорты", ".сфиб", "/ctp 2527 -336 101")
+HS("Телепорты", ".сфэм", "/ctp -237.851 -1508.816 32.935")
+HS("Телепорты", ".сш", "/ctp 1888.585 3625.920 34.193")
+HS("Телепорты", ".трас", "/ctp 7400 3946 1124")
+HS("Телепорты", ".трасс", "/ctp 7400 -656 1124")
+HS("Телепорты", ".фз", "/ctp -2336 3257 32.50")
+HS("Телепорты", ".фиб", "/ctp 2527 -377 93")
+HS("Телепорты", ".фэм", "/ctp -204.29 -1513.69 31.60")
+HS("Телепорты", ".хум", "/ctp 3569.54 3789.48 30")
+HS("Телепорты", ".чил", "/ctp 498 5592 795")
+HS("Телепорты", ".шд", "/ctp -434.87 6024.54 31.50")
+HS("Телепорты", ".шд2", "/ctp 1843.770 3666.384 33.760")
+HS("Телепорты", ".як", "/ctp -1556.36 113.07 57")
+
+HS("Команды", ".лид12", "/templeader 12")
+HS("Команды", ".лид11", "/templeader 11")
+HS("Команды", ".лид10", "/templeader 10")
+HS("Команды", ".лид9", "/templeader 9")
+HS("Команды", ".лид8", "/templeader 8")
+HS("Команды", ".лид7", "/templeader 7")
+HS("Команды", ".лид6", "/templeader 6")
+HS("Команды", ".лид5", "/templeader 5")
+HS("Команды", ".лид4", "/templeader 4")
+HS("Команды", ".лид3", "/templeader 3")
+HS("Команды", ".лид2", "/templeader 2")
+HS("Команды", ".лид1", "/templeader 1")
+HS("Команды", "/stl", "/settimelocal")
+HS("Команды", "/dv", "/delveh")
+HS("Команды", "/vs", "/vehstat")
+HS("Команды", "/auf", "/auncuff")
+HS("Команды", "/acf", "/acuff")
+HS("Команды", "/bc", "/bancheck")
+HS("Команды", "/jc", "/ajailcheck")
+HS("Команды", "/tf", "/tempfamily")
+HS("Команды", "/sm", "/setmaterials")
+HS("Команды", "/tn", "/tempname")
+HS("Команды", "/zzd", "/zzdebug")
+HS("Команды", "/tgzone", "/togglegreenzone")
+HS("Команды", "/mc", "/mutecheck")
+HS("Команды", "/ld", "/lastdriver")
+HS("Команды", "/sk", "/skick")
+HS("Команды", "/k", "/kick")
+HS("Команды", "/aui", "/auninvite")
+HS("Команды", "/aif", "/ainfect")
+HS("Команды", "/tl", "/templeader")
+HS("Команды", "/gc", "/getcar")
+HS("Команды", "/ad", "/admins{enter}")
+HS("Команды", "/p", "/players")
+HS("Команды", "/res", "/rescue")
+HS("Команды", "/sp", "/spec")
+HS("Команды", "/spo", "/specoff {Enter} {F5}")
+HS("Команды", "/kill", "/hp 0{left 2}")
+HS("Команды", "/ch", "/chide")
+HS("Команды", "/sd", "/setdim")
+HS("Команды", "/afk", "/a афк мин{left 4}")
+HS("Команды", "/scd", "/setcardim")
+HS("Команды", "/rst", "/resettempname")
+HS("Команды", "/hard", "/hardban")
+HS("Команды", "/as", "/asms")
+HS("Команды", "/unb", "/unban")
+HS("Команды", "/unj", "/unjail")
+HS("Команды", "/dvr", "/delvehrange ")
+HS("Команды", "/ob", "/objdl")
+HS("Команды", "/tac", "/toggleachat")
+HS("Команды", "/um", "/unmute")
+HS("Команды", "/aj", "/ajail")
+HS("Команды", "/rsd", "/rsetdim")
+HS("Команды", "/pt", "/pulltrunk")
+HS("Команды", "/sc", "/showcheats")
+HS("Команды", "/ae", "/aeject")
+HS("Команды", "/wch", "/warncheck")
+HS("Команды", "/remsnow", "/removesnowman")
+HS("Команды", "/gb", "/gunban")
+HS("Команды", "/gbch", "/gunbancheck")
+HS("Команды", "/kgg", "/kickgg")
+HS("Команды", "/startft", "/startfamtimer")
+HS("Команды", "/stopft", "/stopfamtimer")
+HS("Команды", "/conft", "/continuefamtimer")
+HS("Команды", "/delft", "/deletefamtimer")
+HS("Команды", "/listft", "/listfamtimers")
+HS("Команды", "/clearft", "/clearallfamtimer")
+HS("Команды", "/sl", "/speedlimit")
+HS("Команды", "/usl", "/unspeedlimit")
+; HS("Команды", "/gh", "/gh")
+; HS("Команды", "/mtp", "/mtp")
+; HS("Команды", "/dl", "/dl")
+; HS("Команды", "/gm", "/gm")
+; HS("Команды", "/gs", "/gs")
+; HS("Команды", "/gid", "/gid")
+; HS("Команды", "/id", "/id")
+; HS("Команды", "/cesp", "/cesp")
+; HS("Команды", "/esp", "/esp")
+; HS("Команды", "/tpcar", "/tpcar")
+; HS("Команды", "/incar", "/incar")
+; HS("Команды", "/tp", "/tp")
+; HS("Команды", "/gtp", "/gtp")
+; HS("Команды", "/rmtp", "/rmtp")
+; HS("Команды", "/aveh", "/aveh")
+; HS("Команды", "/mute", "/mute")
+; HS("Команды", "/inv", "/inv")
+; HS("Команды", "/tph", "/tph")
+; HS("Команды", "/tpatm", "/tpatm")
+; HS("Команды", "/ctp", "/ctp")
+; HS("Команды", "/rid", "/rid")
+; HS("Команды", "/mediaonline", "/mediaonline")
+; HS("Команды", "/delobj", "/delobj")
+; HS("Команды", "/yankton", "/yankton")
+HS("Команды", "/rskin", "/resetskin")
+HS("Команды", "/rrskin", "/rresetskin")
+HS("Команды", "/unw", "/unwarn")
+HS("Команды", "/rscd", "/rsetcardim")
+HS("Команды", "/unesc", "/unescort")
+HS("Команды", "/fr", "/freeze")
+HS("Команды", "/rfr", "/rfreeze")
+HS("Команды", "/spwc", "/spawncars")
+HS("Команды", "/spfc", "/spawnfamcars")
+HS("Команды", "/frv", "/freezeveh")
+HS("Команды", "/fmat", "/fmaterials")
+HS("Команды", "/ungb", "/ungunban")
+HS("Команды", "/market", "/marketplace")
+HS("Команды", "/racf", "/racuff")
+HS("Команды", "/glic", "/givelic")
+HS("Команды", "/fc", "/fixcar")
+HS("Команды", "/rfrv", "/rfreezeveh")
+HS("Команды", "/faui", "/afuninvite")
+HS("Команды", "/gtch", "/gettopcheaters")
+HS("Команды", "/fk", "/fkick")
+; HS("Команды", "/fuel", "/fuel")
+; HS("Команды", "/rgh", "/rgh")
+; HS("Команды", "/skin", "/skin")
+; HS("Команды", "/rasms", "/rasms")
+; HS("Команды", "/warn", "/warn")
+; HS("Команды", "/ban", "/ban")
+; HS("Команды", "/repair", "/repair")
+; HS("Команды", "/rctp", "/rctp")
+; HS("Команды", "/rgtp", "/rgtp")
+; HS("Команды", "/veh", "/veh")
+; HS("Команды", "/rveh", "/rveh")
+; HS("Команды", "/excar", "/excar")
+; HS("Команды", "/eventon", "/eventon")
+; HS("Команды", "/eventoff", "/eventoff")
+; HS("Команды", "/feventon", "/feventon")
+; HS("Команды", "/feventoff", "/feventoff")
+; HS("Команды", "/fstatic", "/fstatic")
+
+HS("Ответы игрокам", ".ава", "Аватарку для профиля можно установить на сайте Majestic ID (https://id.majestic-rp.ru/), чтобы загрузить картинку, откройте личный кабинет и перейдите в раздел `"Настройки`".")
+HS("Ответы игрокам", ".авто", "Чтобы эвакуировать Ваше авто, воспользуйтесь маркером Сервиса (Гаечный ключ на карте).")
+HS("Ответы игрокам", ".ачивки", "Раз в неделю каждой фракции дается случайный набор из 6 заданий, за выполнение которых на склад или баланс фракции начисляется награда. Для отслеживания своего вклада в цель наведитесь на `"i`" в соответствующем меню.")
+HS("Ответы игрокам", ".багвойс", "Если проблемы с войс-чатом не решаются после нескольких перезаходов, отключите все лишние аудиовходы и выходы через настройки звука, затем удалите аудиоустройство в Диспетчере устройств и перезагрузите ПК. Если не помогло, попробуйте изменить IP с помощью различных программ.")
+HS("Ответы игрокам", ".багвойс2", "Для того чтобы войс-чат заработал, перезайдите в игру.")
+HS("Ответы игрокам", ".батискаф", "Чтобы выполнить задание с батискафом, приезжайте в магазин водного транспорта и возьмите на тест-драйв батискаф Kraken Avisa.")
+HS("Ответы игрокам", ".блок", "Все имущество, взятое со склада гос. фракции, а также из багажников государственных автомобилей, получает эффект, блокирующий какую-либо передачу имущества игрокам не из гос. структур, а также выбрасывание на пол или складывание в какой-либо склад, кроме фракционного. При увольнении предметы автоматически возвращаются на склад.")
+HS("Ответы игрокам", ".блоккил", "При смерти гос. сотрудника игрок из крайм-фракции или семьи может подобрать предметы и распоряжаться ими, как и раньше.")
+HS("Ответы игрокам", ".взакак", "Мероприятие Воздушный Груз происходит раз в 4 часа, начиная с 00:00. На карте появляется метка с двумя голубыми зонами. Из внешней голубой зоны можно телепортироваться на мероприятие (сменится дименшен). При телепортации есть возможность выбрать семью или фракцию, за которую вы будете участвовать.")
+HS("Ответы игрокам", ".виз", "Это визуальный баг. Попробуйте перезайти на сервер.")
+HS("Ответы игрокам", ".впад", "В магазине водного транспорта можно взять батискаф в тест-драйв и погрузиться (например, Kraken Avisa).")
+HS("Ответы игрокам", ".гн", "Gnews принимаются лишь во время, кратное 10 минутам. К примеру, 15:30, 15:40.")
+HS("Ответы игрокам", ".достразр", "F2 > Магазин > Главная. В `"Черный рынок`" откройте все позиции под знаком `"?`"")
+HS("Ответы игрокам", ".егерь", "Сначала получите лицензию HUNTING в мэрии, затем устройтесь Охотником (F3 - Работа - Охотник). Возьмите заказ в планшете в приложении `"Охотник`", найдите животное в указанной зоне и разделайте его ножом (G - Разделать животное). Охотиться лучше охотничьим ружьём или арбалетом из магазина охоты: неподходящее оружие ухудшает качество добычи.")
+HS("Ответы игрокам", ".зак", "Это регулируется IC законами. Изучить их можно в разделе `"Government`" на форуме: https://forum.majestic-rp.ru/.")
+HS("Ответы игрокам", ".звук", "Я не слышу -> У игрока проблемы со слухом / либо его полное отсутствие. Я без звука -> У игрока проблемы с самим звуком /наушники /динамики.")
+HS("Ответы игрокам", ".золруч", "Вам нужно найти кусты ягод, травы, водоросли или морепродукты. Когда вы будете рядом с точкой, которую можете собрать, у вас появится метка на миникарте. Для сбора вам нужен нож. Метки, которые вы можете лутать, можно найти на нашей Интерактивной карте.")
+HS("Ответы игрокам", ".исч", "Все транспортные средства исчезают со временем, если с ними не взаимодействовать.")
+HS("Ответы игрокам", ".клетки", "Клетки закрываются на 20 и 55 минуте каждого часа. Открываются через 5 минут.")
+HS("Ответы игрокам", ".кодкр", "Вам нужно устроиться пожарным и выполнить 4 заказа. F3 - Работа - Пожарная часть.")
+HS("Ответы игрокам", ".конв", "В меню вашей кухни ускорьте приготовление блюда - 2 раза. Ускорять блюдо можно каждый час.")
+HS("Ответы игрокам", ".машин", "Гос.цены всех [IRL] машин Вы можете посмотреть тут - https://cutt.ly/wKJXjiO")
+HS("Ответы игрокам", ".мясо", "Мясо, шкуры и трофеи с животных можно продавать мяснику на рынке, людям через маркетплейс или использовать для готовки (мясо).")
+HS("Ответы игрокам", ".нагрдроп", "В Войне за воздушный груз, цехах, дилерах появились награды за индивидуальные заслуги. Предмет выбирается случайным образом и выдается сразу в инвентарь или склад маркетплейса. Список предметов и заслуг не раскрывается администрацией.")
+HS("Ответы игрокам", ".невак", "К сожалению, мы не вакцинируем. Вы можете поискать врачей в больницах штата или воспользоваться экспериментальной пилюлей `"Имморталитикс`", купив её на маркетплейсе.")
+HS("Ответы игрокам", ".низк", "У вас включен режим низкого качества. Вы можете отключить его в F2 - Настройки.")
+HS("Ответы игрокам", ".ник", "Для смены ника или внешности откройте меню с помощью F2 > Магазин > Персонаж.")
+HS("Ответы игрокам", ".нпсконт", "Вам нужно приехать во время спавна контрабанды и убить NPC.")
+HS("Ответы игрокам", ".одежда", "Список разрешенной одежды для государственных сотрудников Вы можете посмотреть на официальном Wiki Majestic: https://wiki.majestic-rp.ru/ru/clothes/male?sortBy=isStateAllowed&sortValue=-1")
+HS("Ответы игрокам", ".перед", "Вы передаете имущество на свой страх и риск.")
+HS("Ответы игрокам", ".пикибаны", "За 3 минуты до начала капта можно начать пики и баны карт для капта. Для этого нужно выбрать соответствующий пункт на карте каптов на квадрате, за который будет сражение. Если семья не участвует в пиках и банах, выбор происходит случайным образом.")
+HS("Ответы игрокам", ".плечо", "Чтобы поменять плечо стрельбы, зайдите в F2 - Настройки - Назначение клавиш - Смена ракурса при прицеливании. Там вы можете установить удобную для вас клавишу, чтобы менять плечо.")
+HS("Ответы игрокам", ".послужн", "Вы можете купить на маркетплейсе. Можно приготовить. Чтобы приготовить испорченное блюдо, в книге рецептов нужно выбрать уже изученное блюдо, у которого низкий шанс приготовления, во время приготовления его не нужно ускорять, чтобы не повышать шанс удачного приготовления.")
+HS("Ответы игрокам", ".поставка", "В 30 минут каждого часа, начиная с 00:30, на карте появляется до 4 меток скоплений контрабанды. Там появляются NPC с повышенным здоровьем. NPC нападают на всех, кто проявил агрессию или взаимодействует с ящиком. Из NPC также выпадает оружие или другие награды с некоторым шансом.")
+HS("Ответы игрокам", ".поход", "Изменить походку и эмоции лица можно в F2 - Настройки - Главное - Стиль походки.")
+HS("Ответы игрокам", ".прическ", "Список разрешенных причесок для государственных сотрудников Вы можете посмотреть на официальном Wiki Majestic: https://wiki.majestic-rp.ru/ru/haircuts/male")
+HS("Ответы игрокам", ".пром", "Промокод можно ввести при регистрации персонажа или командой /promo. Промокод медиа дает 50.000$ и 7 дней Majestic Premium, промокод обычного игрока - 20.000$ и 3 дня Premium; деньги выдаются при достижении 3-го уровня персонажа.")
+HS("Ответы игрокам", ".пузо", "Чтобы лечь на живот, откройте F2 - Позы - Лечь на живот.")
+HS("Ответы игрокам", ".рел", "Полностью перезайдите на сервер через F1 - Отключиться.")
+HS("Ответы игрокам", ".увол", "Для увольнения из фракции через функционал вам нужно иметь открытое улучшение в Majestic Premium, которое даётся за 5 дней активной подписки, после зайти в планшет - фракция, и у вас появится индикатор двери. Уволиться можно только не из силовых фракций.")
+HS("Ответы игрокам", ".сам", "Чтобы покинуть не силовую фракцию с помощью Премиум, откройте планшет - выберите фракцию, а после нажмите в правом верхнем углу `"Покинуть фракцию`". Учтите, у Вас не должно быть выговоров.")
+HS("Ответы игрокам", ".спб", "Если одно из отделений ЕМС сильно загружено, вы будете спавниться в другом, менее загруженном отделении.")
+HS("Ответы игрокам", ".суд", "Снять судимость можно в `"Government`".")
+HS("Ответы игрокам", ".схрон", "Раз в 4 часа начиная с 10:00 на карте появляются красные метки крупных скоплений ящиков. Локации открываются поэтапно с задержкой 5 минут в группе по 3 каждого типа ресурсов, начиная с южной части карты.")
+HS("Ответы игрокам", ".тайм", "Это визуальный баг таймера, часы идут, и коины вам начислятся после того, как время истечет.")
+HS("Ответы игрокам", ".тайники", "Тайники переименованы в `"Контрабанда`" и разделены на два типа: `"Поставка`" и `"Схрон`". Схрон - это то, что ранее называлось `"Опасные тайники`". Поставка - это новый вид мероприятия, в котором вы сражаетесь с NPC и другими игроками за содержимое ящиков. Одиночные тайники удалены.")
+HS("Ответы игрокам", ".тухл", "Нужно испортить 1% качества еды у продукта или блюда. Для выполнения задания лучше использовать приготовленные блюда, они быстрее портятся. Чтобы задание выполнилось, нужно находиться в игре, и блюдо должно быть у вас в инвентаре.")
+HS("Ответы игрокам", ".тюнмаркет", "На маркетплейсе есть возможность продавать следующие виды тюнинга: винилы, обвесы, номерные рамки, элементы тюнинга (например, новогодняя елочка на крыше) и диски. Предметы продаются исключительно из донат инвентаря и после покупки попадают туда же. Снимать тюнинг с авто для продажи невозможно.")
+HS("Ответы игрокам", ".тюнмаркет2", "Любой тюнинг можно предпросмотреть находясь в здании Маркетплейса (F3 - Важное - Маркетплейс). Для этого нужно зайти в необходимый элемент тюнинга и выбрать нужный автомобиль.")
+HS("Ответы игрокам", ".удофунк", "Силовым фракциям без удостоверения заблокирован функционал, связанный с задержанием, а также склад и гардероб. Удостоверение можно получить у бота-помощника в мэрии, а в армии (SANG) - у Марка Эспера недалеко от столовой в Форт-Занкудо.")
+HS("Ответы игрокам", ".фам", "/c - IC чат, /cb - OOC чат.")
+HS("Ответы игрокам", ".фрак", "/f - IC чат, /fb - OOC чат.")
+HS("Ответы игрокам", ".фракзад", "Фракциям добавлены задания (F2 - Задания - Фракционные задания). За выполнение заданий начисляются звезды, за которые выдается награда. Прогресс заданий общий на аккаунт и сохраняется при выходе из фракции.")
+HS("Ответы игрокам", ".чат", "Все настройки чата можно найти в F2 - Настройки - Игровой чат.")
+HS("Ответы игрокам", ".черндень", "Для этого надо зайти в дом/квартиру, подойти к холодильнику и через `"Е`" положить туда продукты, у которых есть процент состояния. Можете купить самые дешевые на маркетплейсе или собрать самостоятельно (апельсины или грибы)")
+HS("Репорты", ".да", "Здравствуйте. Да.{enter}")
+HS("Репорты", ".дел", "Приветствую. Сделано.{enter}")
+HS("Репорты", ".здр", "Здравствуйте.")
+HS("Репорты", ".иду", "Приветствую, лечу к вам на помощь.{enter}")
+HS("Репорты", ".краш", "Здравствуйте. Если у Вас есть доказательства краша, предоставьте их, пожалуйста, в репорт.{enter}")
+HS("Репорты", ".непон", "Приветствую. Не понял сути Вашего вопроса.{enter}")
+HS("Репорты", ".нет", "Здравствуйте. Нет.{enter}")
+HS("Репорты", ".номер", "Приветствую, чтобы узнать список бизнесов для ограбления, позвоните по следующему номеру - 28121969.{enter}")
+HS("Репорты", ".ож", "Здравствуйте. На сервере сейчас технические неполадки, ответ займет больше времени, чем обычно.{enter}")
+HS("Репорты", ".опрабаг", "Приветствую, предоставьте видеозапись бага, и я Вам помогу.{enter}")
+HS("Репорты", ".пир", "Здравствуйте, PR-ассистенты не отвечают на игровые тикеты. Задайте им вопросы в личные сообщения дискорда.{enter}")
+HS("Репорты", ".текст", "Приветствую, опишите текстом.{enter}")
+HS("Репорты", ".адм", "Напишите тому администратору, который наказал Вас. Если нужен его дискорд, напишите в репорт его ник.")
+HS("Репорты", ".акт", "Ваша проблема актуальна?")
+HS("Репорты", ".неактив", "Обращение неактивно больше минуты, вынужден его закрыть. Если вопрос остается нерешенным, создайте новое обращение и ждите ответа.")
+HS("Репорты", ".амни", "Я выдал вам минимальное наказание, оно не подлежит амнистии.")
+HS("Репорты", ".амнистия", "Амнистию может выдать только тот администратор, от которого вы получили наказание. Обратитесь к нему в репорте, написав именной репорт на его имя, или в Discord.")
+HS("Репорты", ".анлак", "Наказать не смогу, не видел полной ситуации происходящего.")
+HS("Репорты", ".баг", "Мы осведомлены о проблеме и передали её разработчикам. Приносим извинения за доставленные неудобства.")
+HS("Репорты", ".багдс", "Передайте эту информацию в Сообщить-о-Баге, в Официальном Дискорд-канале Majestic.")
+HS("Репорты", ".баги", "Не слышал ранее о таком, вероятно, это баг. Вы можете передать эту информацию в Сообщить-о-баге, в Официальном Дискорд-канале Majestic.")
+HS("Репорты", ".багреп", "Если вы нашли баг, пожалуйста, оставьте баг-репорт в официальном дискорде проекта: Текстовые каналы - `"Сообщить о баге`". Ссылка на канал: https://discord.com/channels/530693013622489088/991471344644538480.")
+HS("Репорты", ".бб", "Вы вышли с сервера, закрываю репорт.")
+HS("Репорты", ".бенз", "Администрация не заправляет транспортные средства игроков.")
+HS("Репорты", ".вод", "Администрация не извлекает автомобили из воды, а лишь удаляет их, чтобы вы могли заспавнить новый. Вам нужно добраться до автосервиса, аренды транспортных средств или вызвать такси.")
+HS("Репорты", ".вода", "Ваш транспорт был удален. Вы можете забрать его в автосервисе/гараже, к которому вам нужно добраться самостоятельно.")
+HS("Репорты", ".воп", "Вопроса более от вас не увидел, закрываю репорт.")
+HS("Репорты", ".дин", "В будущем, пожалуйста, указывайте по возможности сразу динамический ID (слева от статика в [id]) вместо статического.")
+HS("Репорты", ".донат", "Для вопросов по донату, пожалуйста, обратитесь по почте: help@majestic-rp.ru.")
+HS("Репорты", ".др", "Нажмите `"Помощь другого Администратора`". Либо напишите ему в Дискорд.")
+HS("Репорты", ".хил", "К сожалению, администрация не поднимает и не лечит игроков, воспользуйтесь услугами ЕМС.")
+HS("Репорты", ".хил2", "К сожалению, не видя всей ситуации, мы не вправе лечить, поднимать или добивать игроков. Дождитесь сотрудников EMS либо же окончания таймера смерти. Приносим свои извинения за возможные неудобства.")
+HS("Репорты", ".еще", "Есть ли у Вас еще какие-либо вопросы?")
+HS("Репорты", ".жб", "Не могу выдавать наказания и выносить вердикты не видя ситуации с самого начала. Если у Вас есть видеофиксация этого нарушения, оформите Тикет в личном кабинете Majestic ID.")
+HS("Репорты", ".жба", "Вы можете написать Тикет в личном кабинете Majestic ID, если не согласны с решением администратора.")
+HS("Репорты", ".игр", "Игрок был наказан.")
+HS("Репорты", ".игр2", "Игроки были наказаны.")
+HS("Репорты", ".ид", "Укажите, пожалуйста, ID нарушителя.")
+HS("Репорты", ".изв", "Приносим свои извинения за доставленные неудобства.")
+HS("Репорты", ".имя", "Ваше имя и фамилия не соответствуют правилам нашего сервера. Пожалуйста, смените ник и отправьте репорт повторно. Если ваш новый ник будет соответствовать правилам, вас выпустят.")
+HS("Репорты", ".инв", "Это баг инвентаря, предложите обменяться любому игроку, и ваша проблема будет решена. Если поблизости никого нет, обратитесь ещё раз в репорт, и администрация Вам поможет.")
+HS("Репорты", ".кто", "Кто выдал Вам наказание?")
+HS("Репорты", ".кур", "Передам кураторам.")
+HS("Репорты", ".лсадм", "Чтобы написать администратору, у вас должен быть хотя бы 1 общий сервер, например сервер `"Majestic RP | RU`". Если Вы даже после вступления в него не можете написать администратору, попробуйте проверить свои настройки в дискорде. Настройки - Конфиденциальность: нужно разрешить личные сообщения от участников серверов.")
+HS("Репорты", ".мед", "Этот медиа-партнер находится под наблюдением PR ассистента, поэтому я не могу выдать наказание. Вся ответственность за ситуацию переносится на PR ассистента.")
+HS("Репорты", ".медия", "Эта медиа-личность сейчас не отвечает на репорты.")
+HS("Репорты", ".мкл", "Обратитесь к организаторам MCL в Дискорде.")
+HS("Репорты", ".могу", "Могу ли я Вам ещё чем-либо помочь?")
+HS("Репорты", ".нак", "Наказал. Приятной игры на Majestic RP.")
+HS("Репорты", ".нар", "Рядом находятся другие игроки, которые могут вам помочь. В таких случаях мы не снимаем наручники/стяжки.")
+HS("Репорты", ".неактуал", "Увидел, что более неактуально. Закрываю тикет?")
+HS("Репорты", ".неам", "Вынужден отказать Вам в амнистии.")
+HS("Репорты", ".нев", "Не вижу нарушений, дабы наказать игрока.")
+HS("Репорты", ".невидя", "Не видя полной ситуации происходящего - не можем дать корректный ответ, так как каждая ситуация индивидуальна.")
+HS("Репорты", ".нейм", "Создайте репорт на имя администратора, от кого вы получили наказание.")
+HS("Репорты", ".неком", "Не комментируем действия других администраторов.")
+HS("Репорты", ".ненар", "Игрок уже не нарушает. Если есть видеозапись, то оформите Тикет в личном кабинете Majestic ID.{enter}")
+HS("Репорты", ".неоф", "Не оффтопьте в обращении.")
+HS("Репорты", ".неп", "Не понял суть вашего обращения, опишите Вашу проблему/вопрос подробнее для максимально точного ответа, пожалуйста.")
+HS("Репорты", ".нераз", "Не разглашаем эту информацию.")
+HS("Репорты", ".неув", "Не увидел нарушений, если у вас есть видеодоказательства - оставьте Тикет в личном кабинете Majestic ID.")
+HS("Репорты", ".никпод", "Не увидел нарушений в нике у игрока.")
+HS("Репорты", ".обр", "Могу закрывать обращение?")
+HS("Репорты", ".офф", "Если продолжите создавать оффтоп в репорт, то буду вынужден выдать наказание за помеху работе администрации.")
+HS("Репорты", ".оценка", "Не обсуждаем и не оцениваем работу/наказания других администраторов. По подобным вопросам обратитесь к администратору, ответственному за наказание или разбор ситуации.")
+HS("Репорты", ".пер", "Передам ваш запрос.")
+HS("Репорты", ".погода", "К сожалению, администрация не контролирует этот процесс. Погода меняется автоматически.")
+HS("Репорты", ".пом", "Сейчас помогу Вам, ожидайте.")
+HS("Репорты", ".помог", "Помог. Могу закрывать обращение?")
+HS("Репорты", ".помогать", "Задача игровой администрации - помогать игрокам и пресекать нарушения, в некоторых ситуациях сразу наказывать игроков не совсем верное решение.")
+HS("Репорты", ".при", "Приятной игры и хорошего настроения!")
+HS("Репорты", ".реп", "Пожалуйста, уточните ваш вопрос подробнее. Администрация не реагирует на запросы типа `"админ тп`", `"админ можно поговорить`", `"помогите`", `"админ есть вопрос`".")
+HS("Репорты", ".репжб", "Чтобы оформить репорт-жалобу, необходимо направить в репорт видео, которое не превышает 2 минут, а также ситуация должна происходить не более 2 часов назад.")
+HS("Репорты", ".рж", "Чтобы оформить репорт-жалобу, Вам необходимо написать в репорт: Статик нарушителя, Нарушение, и ссылку на видео.")
+HS("Репорты", ".ржб", "Со списком рассмотрения в Репорт-Жалобе можете ознакомиться в Официальных Правилах Проекта: https://clck.su/GLGdv")
+HS("Репорты", ".ржб2", "Жалобы, содержащие видеофрагменты продолжительностью более 2 минут, а также неочевидные и сложные нарушения не подлежат рассмотрению через обращение. Стоит оформить Тикет в личном кабинете Majestic ID. Благодарю за понимание.")
+HS("Репорты", ".рп", "Извините, но это РП процесс, и мы не можем вмешиваться в него.")
+HS("Репорты", ".сид", "Укажите static ID нарушителя.")
+HS("Репорты", ".слежка", "Администрация не может следить полностью за всем РП процессом, в случае нарушений от игроков - напишите репорт.")
+HS("Репорты", ".спам", "Использование кнопки `"Проблема актуальна`" не ускорит ответ.")
+HS("Репорты", ".спам2", "Если Вы продолжите использовать кнопку `"Проблема актуальна`" не по назначению, я буду вынужден выдать наказание за помеху в работе администратора.")
+HS("Репорты", ".тгчит", "Вы можете оставить жалобу на подозреваемого игрока в Telegram-боте @CheatHuntersBot, и его проверят.")
+HS("Репорты", ".тех", "Если возникли технические проблемы, оформите Тикет в личном кабинете Majestic ID")
+HS("Репорты", ".техдс", "Напишите в технический раздел официального дискорд-сервера в канале `"Помощь по игре`" - `"тех-поддержка`". Ссылка на канал: https://discord.com/channels/530693013622489088/696711470783922247")
+HS("Репорты", ".утч", "Уточните, пожалуйста.")
+HS("Репорты", ".удал", "Администрация не удаляет транспортные средства игроков, за исключением случаев, когда транспорт утонул и не исчезает.")
+HS("Репорты", ".удо", "Игрок мог ранее показать Вам удостоверение, и последующие просьбы он может игнорировать. Ввиду того, что я не видел полной ситуации, не смогу вынести вердикт. Вам следует оформить Тикет в личном кабинете Majestic ID")
+HS("Репорты", ".урп", "Вы можете узнать эту информацию общаясь с другими игроками или найти её самостоятельно во время игры.")
+HS("Репорты", ".фор", "Это нарушение не подлежит рассмотрению через обращение, оставьте Тикет в личном кабинете Majestic ID")
+HS("Репорты", ".фор1", "Эта ситуация не подлежит рассмотрению через обращение, оставьте Тикет в личном кабинете Majestic ID")
+HS("Репорты", ".фор2", "Это видео не подлежит рассмотрению через обращение, оставьте Тикет в личном кабинете Majestic ID")
+HS("Репорты", ".фор3", "Это видео не рассмотреть через обращение, оставьте Тикет в личном кабинете Majestic ID")
+HS("Репорты", ".фор4", "По данному видео не вынести быстрое решение через обращение, оставьте Тикет в личном кабинете Majestic ID")
+HS("Репорты", ".фор5", "Эта видеозапись не показывает всей ситуации, оставьте Тикет в личном кабинете Majestic ID")
+HS("Репорты", ".фор6", "В обращениях принимаются видео до двух минут. Обрежьте видео или отправьте Тикет в личном кабинете Majestic ID")
+HS("Репорты", ".форум", "В связи с нагрузкой на сервер мы не можем рассмотреть вашу жалобу на игрока посредством обращения, пожалуйста, оставьте Тикет в личном кабинете Majestic ID. Спасибо за понимание.")
+HS("Репорты", ".фун", "Такого функционала на нашем проекте нет. Пожалуйста, оставьте предложение по добавлению на форуме в разделе: `"Предложение по улучшению сервера`".")
+HS("Репорты", ".функ", "Этот функционал временно недоступен. Приносим извинения.")
+HS("Репорты", ".хант", "Предоставьте доказательства любому администратору с ролью Cheat Hunter в личные сообщения в дискорде.")
+HS("Репорты", ".хелпбп", "Администрация не может помогать на заданиях Ивента.")
+HS("Репорты", ".хз", "К сожалению, не располагаем этой информацией.")
+HS("Репорты", ".чх", "Если у вас есть откат с подозрительным моментом, то вы можете предоставить его тут либо в Telegram боте - @CheatHuntersBot")
+
+
+HS("Справка по игре", ".хол", "`"Холодный старт`" - при запуске ТС издаёт характерный звук, другим функционалом не обладает.")
+HS("Справка по игре", ".фжб", "Не могу рассмотреть из-за нарушения правил подачи. На видео должны быть четко видны игровой HUD, дата и время, а в репорте - статический ID нарушителя и ссылка на доказательства. Оформите репорт-жалобу заново.")
+HS("Справка по игре", ".инкас", "Чтобы совместно работать, Вам необходимо быть устроенным на работу (всем), загрузиться, а затем через G пригласить на работу.")
+HS("Справка по игре", ".сейф", "Закрывать интерфейс сейфа можно только на ESC. В сейф можно класть до 5 миллионов. Деньги идут из налички. Нельзя продать дом в гос, продать игроку, предложить обмен, выставить на аукцион, если в сейфе есть деньги. Сначала требуется их забрать. Если дом слетает по налогам - деньги из сейфа игрок получает в наличку.")
+HS("Справка по игре", ".аукц", "На аукцион вы можете выставить авто/бизнес/дом/квартиру. Во время того, как вы выставляете лот, вы можете лишь ездить на авто. При выставлении дома/квартиры на аукцион вещи из кладовки пропадают, заберите их заранее.")
+HS("Справка по игре", ".арынок", "Для того чтобы выставить свое авто на продажу, Вам необходимо приехать на территорию авторынка, выбрать место и нажать на клавишу `"G`" - Авторынок - Выставить на продажу.")
+HS("Справка по игре", ".одворк", "Теперь при каждом устройстве на работу Вы получаете соответствующий комплект одежды. Он снимется автоматически при увольнении/прекращении работы. Если же у Вас мед. комплект, то Вам нужно пройти курс лечения.")
+HS("Справка по игре", ".одежд", "Вот сайт с разрешенной дополнительной одеждой: https://wiki.majestic-rp.ru/ru/clothes/male?sortBy=isStateAllowed&sortValue=-1")
+HS("Справка по игре", ".адр", "Улучшенный эпинефрин (адреналин) поднимает игрока в 2 раза быстрее, чем обычный эпинефрин.")
+HS("Справка по игре", ".алис", "Чтобы выключить GPS-ассистента, нажмите F2 - Настройки и выключите GPS-ассистента.")
+HS("Справка по игре", ".аним", "Остановите анимацию. Нажмите X > Остановить анимацию или Backspace.")
+HS("Справка по игре", ".ар", "После окончания срока аренды авто глушится, и появляется диалоговое меню, где можно продлить аренду.")
+HS("Справка по игре", ".аут", "Для подключения Google Authenticator вам нужно в лаунчере нажать на иконку профиля в левом нижнем углу.")
+HS("Справка по игре", ".бизограб", "Чтобы ограбить бизнес, вам нужно надеть маску, приобрести оружие и прийти в магазин составом от 2 до 35 человек. Наводиться на NPC (продавца) огнестрельным оружием должен только один человек.")
+HS("Справка по игре", ".бинд", "Вы можете настроить бинд клавиш под себя в F2 - Настройки - Бинд клавиш.")
+HS("Справка по игре", ".вак", "От вакцины, выданной администрацией, квест не будет засчитан. Ожидайте появления врача.")
+HS("Справка по игре", ".верт", "Вертолеты продаются в салоне недалеко от аэропорта.")
+HS("Справка по игре", ".вики", "Тут вы можете найти любую информацию о проекте и его системах: https://wiki.majestic-rp.ru/")
+HS("Справка по игре", ".вчат", "Система визуализации чата над игроком. Все сообщения из чата будут дублироваться над игроком. В F2 - Настройки - Дополнительно можно включить эту опцию.")
+HS("Справка по игре", ".выб", "Выборы назначает Chief Curator State. Голосование проходит в Мэрии на 2-м этаже, сразу после лестницы (на карте флаг USA). Голосовать можно по принципу один голос на один аккаунт.")
+HS("Справка по игре", ".гв", "Это режим на Majestic Арене. Можете найти её на карте, возле Гетто.")
+HS("Справка по игре", ".гетто", "Для выполнения задания в Гетто, нужно находиться там и убить игрока с оружием. Задание не сработает, если игрок с вами в одной фракции/семье, или если вы пожали руку.")
+HS("Справка по игре", ".госдом", "Чтобы продать дом по гос. стоимости, подойдите к двери и нажмите Е. Вы получите 75% от его гос. цены. Если вы не вовремя оплатите налоги или забудете это сделать, дом будет автоматически утрачен.")
+HS("Справка по игре", ".гр", "Лидер группы может предоставить код для массового добавления людей в группу. Лидер, заместители и помощники могут ставить метки, клавиши настраиваются в F2 - Настройки - Бинд клавиш. Лидер может передать свой статус другому игроку.")
+HS("Справка по игре", ".группа", "Чтобы работать на кооперативной работе, вам необходимо пригласить игроков через приложение `"Группа`" в телефоне.")
+HS("Справка по игре", ".дил", "Дилеры - это мероприятия для криминальных и государственных организаций. Они проходят дважды в день с перерывом в 8 часов - в 10:45 и 18:45. Цель мероприятия - вербовка NPC на свою сторону с помощью оружия. Мероприятие проходит в гетто.")
+HS("Справка по игре", ".дмк", "Дефибриллятор Mk2 работает как обычный, но с шансом 20% не тратит эпинефрин при реанимации, и его нельзя изъять.")
+HS("Справка по игре", ".дон", "Задонатить можно на нашем официальном сайте: majestic-rp.ru/donate")
+HS("Справка по игре", ".ежеднев", "1) Голубую награду (каждые 7 дней) можно забрать только после того, как соберете 5 предыдущих наград. 2) Красную награду (каждые 30 дней) можно забрать, если собраны 70% прошлых наград (~21 день).")
+HS("Справка по игре", ".ехп2", "Каждый час (у каждого игрока своё время) вам начисляется EXP. Чтобы узнать, сколько осталось до следующего PayDay, откройте F2 - Персонаж - Статистика.")
+HS("Справка по игре", ".жап", "Улучшенная (желтая) аптечка восстанавливает 75 хп.")
+HS("Справка по игре", ".заж", "Чтобы взломать зажигание, сядьте за руль ТС и нажмите E. Если у вас есть программатор ЭБУ, начнется мини-игра. КД на взлом - 1 час.")
+HS("Справка по игре", ".зкайо", "На острове есть несколько точек захвата медицинских, военных и технических материалов. Для захвата вам нужно взять с собой маячки (подберите цвета). Если у вас маячки зелёного цвета, вы можете захватить военные материалы, синие - технические, а красные - медицинские. Захват можно начать в радиусе 50 м от точки погрузки. После активации маячка появится зона захвата, и если вы выйдете за её пределы или все захватчики умрут, маячок уничтожится, а точка вернётся в спокойное состояние. Не забывайте про сигнализацию: если её не выключить, все госструктуры будут оповещены и встретят вас с сопротивлением. Это не повлияет на функциональность захвата. После захвата точка на карте меняет цвет в зависимости от организации захватчиков. Игроки могут забирать материалы с точки и грузить их в личную или арендованную лодку, а в городе перегружать в матовозку.")
+HS("Справка по игре", ".зоо", "Система животных. Могут спавниться различные животные, от крыс до оленей по всей карте. Некоторые виды животных можно разделать, чтобы получить мясо, которое можно жарить и употреблять в пищу. Домашних животных, гуляющих по карте, можно гладить.")
+HS("Справка по игре", ".зп", "Чтобы получать PayDay, вам нужно иметь свою банковскую карту и быть уволенным со всех работ. Оформить её можно в любом банке.")
+HS("Справка по игре", ".износ", "В автомастерской можно починить любую часть авто, если ее состояние 95% или меньше.")
+HS("Справка по игре", ".инт", "Популярные интерьеры на карте: `"Особняк у виноградников`" - открытый интерьер без функционала, расположен слева от центра карты. `"Суд`" - открытый интерьер без функционала, рядом с LSPD, используется для заседаний Верховного или окружного суда. `"Университет`" - открытый интерьер без функционала, рядом с Японской мафией. `"Старый офис FIB`" - открытый интерьер без функционала, рядом с EMS.")
+HS("Справка по игре", ".кам", "Камеры разбросаны по всей карте. У гос. сотрудников есть вкладка в планшете с использованием камер, через которую они могут выдавать штрафы за превышение скорости. Снять камеру можно с 14:00 до 01:00, для этого нужно состоять в криминальной организации или семье и иметь при себе кусачки и набор отверток.")
+HS("Справка по игре", ".кв", "Текущий квест отображается над таймером Majestic Coins. Если его нет, нажмите F6.")
+HS("Справка по игре", ".квест", "Мировые и личные квесты можно найти на рынке (на карте обозначены как `"Красный вопрос`"). Личные квесты можно выполнять в любое время, но чтобы участвовать в Мировом квесте и получить дополнительные бонусы, вам нужно успеть выполнить личный квест. Только 5 лучших игроков получат дополнительные бонусы. Каждую неделю доступны 3 мировых и 3 личных квеста. Некоторые квесты, например инкассатор/мусорщик/почтальон, можно выполнять в группе - засчитывается всем участникам.")
+HS("Справка по игре", ".квр", "У бота на работе будет кнопка `"Я могу чем-то помочь`". После нажатия на неё откроется квест, который нужно выполнить. После выполнения квеста задание будет засчитано.")
+HS("Справка по игре", ".клвл", "При достижении 5-го уровня: 500 MC. При достижении 10-го уровня: 1000 MC. При достижении 15-го уровня: 2000 MC. При достижении 20-го уровня: 3000 MC. При достижении 25-го уровня: 4000 MC. При достижении 30-го уровня: 5000 MC. Каждый следующий уровень после 30-го - 1500 MC.")
+HS("Справка по игре", ".кмб", "Чтобы устроиться в силовую гос. структуру, необходимо получить военный билет. Для этого нужно устроиться в SANG и пройти КМБ. Иконка зеленого самолета на карте. Подробнее уточните у старшего состава фракции.")
+HS("Справка по игре", ".комт", "Рабочий транспорт можно спавнить только в специально предназначенном автосервисе для коммерческого транспорта.")
+HS("Справка по игре", ".кости", "Чтобы играть в кости, вам нужно купить их в любом 24/7. После того как вы купите кости, подойдите к игроку.")
+HS("Справка по игре", ".кредит", "Любые финансовые договоры (займы, кредиты и т.д.) не относятся к ООС сделкам. Все подобные сделки игроки совершают на свой страх и риск. Администрация не несет ответственности и не является гарантом сделки.")
+HS("Справка по игре", ".куп", "Купоны действуют на все автомобили из Majestic Motors.")
+HS("Справка по игре", ".лобби", "Это ваша игра, созданная вами для друзей или обычных игроков, где все правила настраиваете именно вы. Для того чтобы начать, нужно: дать название своему лобби (в графе `"Название лобби`"), выбрать режим (например, Гонка вооружений/Бой насмерть/Захват флага), выбрать карту. Далее вы сможете установить пароль, если не хотите видеть лишних игроков. После всех первичных настроек откроются дополнительные: требование для победы, оружие, время суток, одежда (если выбрать `"Нет`", игрок временно сменит одежду в матче), погодные условия, авто-баланс команд (в случае захвата флага) и другие. Помните, за создание лобби необходимо заплатить от 1.250$ до 2.800$.")
+HS("Справка по игре", ".мадж", "Присоединяйтесь к Discord серверу Majestic: discord.gg/majestic.")
+HS("Справка по игре", ".марк", "Маркетплейс используется для размещения различных товаров на продажу: транспорт, жилая недвижимость, бизнес, банкоматы, билборды. Каждая карточка с объявлением фиксирует количество просмотров и количество лайков (от игроков, добавивших объявление в избранное). После нажатия на кнопку `"Начать сделку`" откроется модальное окно с информацией о товаре, сумме к оплате и кнопкой для совершения покупки. Есть график, отображающий динамику цен, с возможностью взаимодействия. После покупки товары отправляются в `"Склад хранения`". За размещение объявления взимается плата в 1.000$ за час (от 5к). Возможность покупки лота как за наличные, так и через карту. Администратор может удалить карточку игрока. Игрок может пожаловаться на объявление, и сообщение попадет в обращение.")
+HS("Справка по игре", ".маркп", "Раздел торговой площадки. Это формат биржи, на которой торгуются исключительно предметы инвентаря. Есть возможность продления объявления. На торговую площадку можно выставить только предметы из `"Склада хранения`". Можно купить лот как за наличные, так и через карту. В карточке указаны название предмета, минимальная стоимость (обновляется в режиме реального времени) и количество предметов на бирже. Также отображается график `"Медиана цен`", который визуализирует изменения цен за различные периоды времени.")
+HS("Справка по игре", ".маяк", "Маячки могут выпасть с `"AirDrop`" или при ограблении 24/7. Шанс выпадения разных маячков различен.")
+HS("Справка по игре", ".место", "Чтобы засчитался квест с рыбалкой, рыбачьте на своем уровне рыбалки.")
+HS("Справка по игре", ".модел", "Пункт `"Прогрузка моделей`" отвечает за скорость прогрузки текстур при приближении к ним.")
+HS("Справка по игре", ".мцл", "Если у Вас есть вопросы касательно организации мероприятий от MCL, свяжитесь с организаторами в личных сообщениях или в дискорде лиги. Организаторы MCL репорт обращения не модерируют.")
+HS("Справка по игре", ".нагр", "Все автомобили и одежда из пропуска являются эксклюзивами, их нельзя передавать другим игрокам.")
+HS("Справка по игре", ".нал", "Чтобы оплатить налоги на дом, откройте приложение `"Мой дом`" на планшете.")
+HS("Справка по игре", ".нарк", "Пакетики Blue и White изготавливаются в помещении свободного назначения, их функционал аналогичен Green, но с разными эффектами.")
+HS("Справка по игре", ".нин", "Предметы можно вращать, нажав на пробел. Если дважды нажать по предмету, он будет использован (перемещен в активный слот или надет).")
+HS("Справка по игре", ".нов", "Следите за новостями сервера в официальном Discord проекта.")
+HS("Справка по игре", ".новичок", "Квест новичка выполняется только один раз на аккаунт. Если вы начали его проходить на другом персонаже, завершите его там. Если вы отменили квест, то повторно взять его будет невозможно.")
+HS("Справка по игре", ".новость", "Придите лично в Weazel News.")
+HS("Справка по игре", ".обв", "Обвесы можно получить в призах. Первая установка бесплатная. Обвесы можно снимать и устанавливать отдельно. Обвес закрепляется за машиной.")
+HS("Справка по игре", ".огр", "Чтобы начать ограбление банка, вам нужно позвонить по номеру: 28121903. Для этого нужно состоять в крайм-организации и быть рядом с банком (вас должно быть минимум 4 человека). Для начала ограбления в инвентаре должен быть `"План банка Fleeca`", который можно получить из AirDrop. Можно грабить один раз в день каждой организацией. После начала ограбления и появления красной иконки банка, прицелитесь в бота и заполните прогресс-бар. После этого будет большая дверь, чтобы её разблокировать, нужно пройти мини-игру со взломом. Для этого используйте `"Программатор ЭБУ`" (крафтится в мастерской). После взлома перед вами будет стойка с деньгами, и для взлома второй двери потребуется `"Ключ карта Fleeca`" или `"Термитная установка`". Ключ карту можно получить из AirDrop. `"Термитная установка`" выпадает из AirDrop или крафтится в мастерской и используется для открытия двери за 2 минуты.")
+HS("Справка по игре", ".огр2", "Чтобы открыть дверь в хранилище, возьмите в руки один из предметов. Для взлома ячеек потребуется `"Дрель 1500w`", которую можно крафтить в криминальных организациях или найти после смерти. После успешного взлома ячейки награда выпадет на пол.")
+HS("Справка по игре", ".оосзона", "ООС-режим можно включить в F2 - Настройки - Бинд клавиш. Назначив клавишу, при нажатии на неё, если игрок перед вами вышел из игры, вы получите информацию о дате и времени его выхода.")
+HS("Справка по игре", ".оружрын", "Боту на рынке можно сдать оружие только с 100% износом.")
+HS("Справка по игре", ".отмнов", "Если вы не можете взять квест, нужно отменить старый. Для этого проверьте, активен ли у вас квест: в правом верхнем углу экрана будет отображено, что нужно выполнить (под 200 бесплатными койнами). Если дополнительной информации нет, значит, квест не активен. Квест отменяется в том месте, где вы его брали у NPC. Если вы не видите табличку с койнами, попробуйте нажать F6 несколько раз. Если информация так и не появилась, перезайдите в игру.")
+HS("Справка по игре", ".пар", "Положите парашют в быстрый слот, затем перед прыжком нажмите 1, 2 или 3 (в зависимости от слота), после этого ЛКМ, парашют откроется.")
+HS("Справка по игре", ".парк", "Чтобы припарковать ТС, за рулем нажмите G - Припарковать.")
+HS("Справка по игре", ".пей", "Для выполнения этого задания необходимо быть уволенным со всех функциональных работ. Проверить это можно в F2 - Персонаж - Основное. После увольнения вам будет начисляться пособие по безработице или зарплата в государственной структуре.")
+HS("Справка по игре", ".перико", "У всех силовых фракций появилась метка для телепортации, за исключением EMS/WN/GOV. Отделение LSCSD в Сэнди-Шорс также не имеет метки. Каждая фракция телепортируется в одну точку на острове, таким путём и обратно. Вы не сможете телепортироваться на точку другой фракции. Например, если вы из FIB и хотите телепортироваться на территорию LSCSD, у вас не получится. На острове, возле особняка и на его территории, есть машины, вертолёты и квадроциклы, с которыми может взаимодействовать только SANG. Также SANG получил ещё один склад на Кайо-Перико, аналогичный складу на форте. Если на форте будет заполнено 20.000, то и на острове тоже.")
+HS("Справка по игре", ".пин", "Чтобы восстановить пин-код, отправляйтесь в банковское отделение, в меню смены нажмите `"Восстановить`".")
+HS("Справка по игре", ".подсел", "Чтобы подселить игрока в дом или квартиру, стоя около дома, наведитесь на игрока и нажмите G, затем выберите `"Подселить`".")
+HS("Справка по игре", ".работа", "Для выполнения `"КВЕСТА`" на работе нужно подойти к NPC и нажать E. Квесты доступны на всех работах (все зеленые чемоданы на карте).")
+HS("Справка по игре", ".роз", "Добавлена система преследования. Чтобы начать преследование, нужно выдать розыск и зайти в Планшет - Фракция - База данных - Начать преследование. На карте появится метка местоположения игрока, которая обновляется каждые 30 секунд. Если игрок, за которым ведется преследование, заходит в другой дименшен/интерьер/выходит из игры - он исчезает с радаров. Если гос. игрок подходит к метке или к игроку - преследование заканчивается.")
+HS("Справка по игре", ".руда", "Руда добывается в карьере (F3 > Работа > Карьерщик). Её можно продать экологу на рынке, выставить на маркетплейсе или сдать по семейным контрактам. Новые виды руды открываются с уровнем навыка, самая редкая - золотая.")
+HS("Справка по игре", ".рыблиц", "Получить лицензию на рыбалку можно в Мэрии.")
+HS("Справка по игре", ".сем", "Планшет - Семья - Информация - Покинуть семью.")
+HS("Справка по игре", ".сирена", "Вышку можно взломать, но статус контроля точек не будет обновляться в течение 10 минут. Для взлома необходим `"Программатор ЭБУ`". Взлом происходит в мини-игре. После удачного взлома на мини-карте не будет отображаться статус захвата точек для SANG в течение 10 минут. При неудачном взломе сразу срабатывает сирена. SANG могут восстановить работу вышки, нажав `"Е`" на метке вышки.")
+HS("Справка по игре", ".скин", "Оружие скин появляется в донат-инвентаре, его можно будет распылить. Однако при его применении распыление будет невозможно. Чтобы применить скин на оружие: F2 - Магазин - Скины - выберите оружие и скин к нему - Применить. Скин применяется ко всем оружиям выбранного типа. Скин привязывается к игроку, выбить оружие со скином, сбросить, обменять или продать его - невозможно.")
+HS("Справка по игре", ".скор", "Гос. сотрудники через камеры выписывают штраф за превышение скорости свыше 160 км/ч. Если за камерой никто не следит, штрафы начисляет система.")
+HS("Справка по игре", ".слух", "Функция `"Я не слышу`" предназначена для людей с нарушением слуха или его отсутствием. Злоупотребление этой функцией карается баном вашего персонажа. Отключить её можно в меню F2 - Настройки.")
+HS("Справка по игре", ".случ", "В наградах имеются `"Случайные наборы`". При получении приза у игрока будет выбор открыть одну из трёх карт с разным содержимым.")
+HS("Справка по игре", ".сов", "Работы для совместного выполнения в группе до 4 человек: строитель, электрик, инкассатор, мусорщик, почтальон, грабитель, пожарный, шахтер, дальнобойщик (с перком `"Конвой`") и угонщик авто. Эти работы можно найти на карте в виде зеленого чемодана. Для выполнения квеста на работе нужно подойти к NPC и нажать E.")
+HS("Справка по игре", ".ставка", "Расчёт ставки обычно происходит в течение 6-ти часов. Администрация не управляет процессом расчёта.")
+HS("Справка по игре", ".стат", "В F2 - Персонаж - Статистика.")
+HS("Справка по игре", ".стрим", "Режим стримера заменяет символы на звездочки, для обычных игроков он бесполезен. Выключается в F2 - Настройки.")
+HS("Справка по игре", ".схр", "Склад хранения - это место, в которое попадают предметы, купленные или занесенные игроком для дальнейшей продажи на маркетплейсе. На склад можно выгрузить предметы как из инвентаря, так и из багажника. Склад расположен сбоку здания аукциона и не имеет ограничений по хранению предметов. Выставить предметы со склада на продажу нужно в течение 3 часов, иначе их изымет система. Также можно добавить карточку в избранное. После покупки имущество/предметы могут храниться на складе до 2 дней. При входе в зону маркетплейса склад подсвечивается, и появляется метка на карте.")
+HS("Справка по игре", ".счет", "Чтобы узнать номер счёта, откройте инвентарь и наведитесь мышкой на банковскую карту.")
+HS("Справка по игре", ".тайн", "По всей карте есть тайники: Механические, Химические и Промышленные, даже на острове. Чтобы открыть тайник, нужно нажать E. Есть определённое время на обновление содержимого. Если вы стоите рядом с тайником постоянно, содержимое не обновится.")
+HS("Справка по игре", ".тег", "Возможность тегать людей в чате для удобного РП процесса. Для использования напишите @имя. Если игрока тегнуть, он получит уведомление об этом. Тегаются только ближайшие игроки.")
+HS("Справка по игре", ".тест", "В автосалоне выберите авто и нажмите `"Тест-драйв`" в левом нижнем углу.")
+HS("Справка по игре", ".толкать", "Транспорт можно толкать, нажав G - Толкать. Если такой функции нет при наведении на авто, этот транспорт толкать нельзя.")
+HS("Справка по игре", ".увал", "К сожалению, ничем не можем помочь. Мы увольняем только в случае, если у фракции нет лидера. Дождитесь своего лидера или заместителей.")
+HS("Справка по игре", ".угон", "Угон доступен только для крайм-фракций и семей, которые активировали улучшение контрактов для угона автомобилей. Если все условия выполнены, можно начать угон автомобилей. Подробнее в гайде: https://wiki.majestic-rp.ru/ru/posts/ugon-avto")
+HS("Справка по игре", ".улучш", "Пока вы не прокачаете определённый контракт или действие в разделе Планшет > Семья > Улучшения, оно не будет доступно в Планшет > Семья > Контракты. Например, нельзя напасть на ФЗ в семье, если улучшение по нападению на ФЗ не разблокировано. Также нельзя открыть контракт Курьер Green, если улучшение для него не активировано.")
+HS("Справка по игре", ".флаг", "Командный режим боя, в котором вы сможете противостоять своим оппонентам в равных условиях. В этом режиме вы можете поднимать оружие на `"F`" (по умолчанию), а также купить оружие на заработанные во время матча деньги. Для этого нажмите `"B`". Побеждает команда, которая первой заполнит шкалу очков: очки дают убийства и удержание точек.")
+HS("Справка по игре", ".хп", "Перезайдите в игру или купите таблетку у сотрудников EMS.")
+HS("Справка по игре", ".цех", "Функциональное мероприятие для криминальных и государственных организаций. Проходит дважды в день с перерывом в 8 часов - в 14:45 и 22:45. Цель мероприятия - захват контрольных точек `"цехов`". Мероприятие проходит в гетто.")
+HS("Справка по игре", ".чер", "Червей можно выкопать на любой зоне рыбалки с помощью лопаты. Шанс выпадения червя очень мал. Лопату можно приобрести на рынке у NPC.")
+HS("Справка по игре", ".камера", "Камеры могут быть уничтожены игроками, состоящими в бандах с 14:00 до 01:00. Для старта взлома необходимо найти участок с установленными камерами, имея в инвентаре предмет `"Кусачки`" и `"Отвертка`". Для взлома камеры нужен друг.")
+HS("Справка по игре", ".маркет", "Информацию о механике маркетплейса вы можете найти тут https://wiki.majestic-rp.ru/post/marketplejs")
+HS("Справка по игре", ".даль", "Информацию о работе дальнобойщика вы можете найти тут https://wiki.majestic-rp.ru/post/dalnobojshik")
+HS("Справка по игре", ".рыбак", "Информацию о механике рыбалки вы можете найти тут https://wiki.majestic-rp.ru/post/rybak")
+HS("Справка по игре", ".гриб", "Информацию о работе грибника вы можете найти тут https://wiki.majestic-rp.ru/post/gribnik")
+HS("Справка по игре", ".работы", "Информацию о работах на проекте вы можете найти тут https://wiki.majestic-rp.ru")
+
+
+HS("Предметы и транспорт", ".акум", "Купите `"Аккумулятор`" и `"Набор инструментов`" на ближайшей заправке, затем подойдите к транспорту, нажмите G -> Капот, затем G -> `"Заменить аккумулятор`".")
+HS("Предметы и транспорт", ".болгарка", "Чтобы распилить багажник, подойдите к нему, нажмите G -> `"Нелегальное для авто`" -> `"Распилить дверной замок`". Багажник откроется, и вы сможете взять оттуда коробки с материалами или снаряжением. Взламывать можно не только госматовозки, но и крайм-транспорт. Личный транспорт болгаркой вскрыть нельзя.")
+HS("Предметы и транспорт", ".ганлиц", "Лицензию на оружие можно получить в LSPD или LSCSD.")
+HS("Предметы и транспорт", ".дрон", "Дрон крафтится у силовых госструктур и Weazel News. Пользоваться им могут только эти организации. Управление: пробел - вверх, Shift - вниз, E - включить/выключить тепловизор.")
+HS("Предметы и транспорт", ".дублик", "Чтобы сделать дубликат ключей от авто, купите заготовку в магазине 24/7, затем нажмите G на авто и выберите `"Сделать дубликат`".")
+HS("Предметы и транспорт", ".замок", "Купите `"Дверной замок`" в магазине 24/7 и `"Набор инструментов`" на заправке, затем подойдите к транспорту и нажмите G -> `"Починить дверной замок`".")
+HS("Предметы и транспорт", ".канистра", "Чтобы использовать канистру, возьмите её в руки, нажмите G на авто и выберите `"Залить топливо`".")
+HS("Предметы и транспорт", ".кладв", "Чтобы сделать дубликат ключей от кладовки, купите заготовку в магазине 24/7, затем через G передайте дубликат нужному человеку.")
+HS("Предметы и транспорт", ".майки", "Чтобы купить майку под верхнюю одежду, сначала приобретите элемент верхней одежды (например, пиджак). После этого в разделе `"Майки`" станут доступны варианты, подходящие к выбранному элементу.")
+HS("Предметы и транспорт", ".масло", "Купите `"Моторное масло`" и `"Набор инструментов`" на ближайшей заправке, затем подойдите к транспорту, нажмите G -> Капот, затем G -> `"Заменить масло`".")
+HS("Предметы и транспорт", ".метал", "Металлоискатель становится активным, как только вы берёте его в руки. При обнаружении сокровищ появятся визуальные и звуковые сигналы - от зелёного до красного цвета. Сокровища можно найти на пляжах и архипелагах.")
+HS("Предметы и транспорт", ".рац", "Использование: возьмите рацию, введите частоту, нажмите Enter, затем зажмите `"M`" для передачи голоса.")
+HS("Предметы и транспорт", ".рация", "Приобрести рацию можно в любом магазине 24/7 в разделе `"Электроника`". За всеми фракциями закреплены частотные диапазоны, которые нельзя занимать. В F2 -> Настройки можно изменить громкость рации.")
+HS("Предметы и транспорт", ".рем", "Чтобы починить своё авто, купите `"Набор инструментов`" на любой АЗС, затем через меню G выберите `"Ремонт транспорта`".")
+HS("Предметы и транспорт", ".ремонт", "Аккумулятор и масло купите на АЗС, затем откройте капот, нажмите G и выберите нужное действие. Дверной замок продается в магазине 24/7 и чинится без капота: G - Починить дверной замок.")
+
+HS("Работы и локации", ".билл", "NPC Билл находится на рынке около фермы.")
+HS("Работы и локации", ".гос", "Вы можете сдать авто на свалку. После сдачи вы получите 50% от гос. стоимости авто. Свалка отмечена на карте как перечеркнутый красный круг.")
+HS("Работы и локации", ".грибы", "Чтобы собирать грибы, вам надо приехать на точку `"Грибы`" 1/6 и взять в руки нож.")
+HS("Работы и локации", ".зонадрифта", "Зоны для дрифта отмечены на карте значком колеса в огне. В некоторые зоны нужно заезжать по E на точке (синяя метка). Чтобы дрифт засчитывался, на авто должен стоять дрифт-чип.")
+HS("Работы и локации", ".лесоруб", "Трудоустройство не требуется: для работы нужен `"Топор`", купить его можно у бота (F3 - Работы - Лесоруб) или у дровосека на рынке. Принцип работы схож с грибниками, точки для сруба деревьев разбросаны по всей карте, каждый уровень привязан к своей точке сбора. Древесину можно продать на рынке.")
+HS("Работы и локации", ".пут", "Чтобы найти путеводителя, вам необходимо открыть карту и найти значок в виде человека, машущего рукой. Далее подойдите к нему и нажмите E. Вам будет доступна аренда авто, а также взятие начального квеста.")
+HS("Работы и локации", ".рыбмагаз", "Все предметы для рыбалки продаются в рыболовном магазине, они убраны из 24/7. Подсаки купить нельзя, их можно только крафтить в домашних мастерских.")
+HS("Работы и локации", ".рын", "Рынок находится в Лос-Сантосе на пляже рядом с качалкой, в Палето-Бэй и на ферме, иконка - палатка. Там вы можете сдавать предметы с фермы, дровосека, грибника и рыбалки.")
+HS("Работы и локации", ".спавн", "Спавн новичков находится в Палето-Бэй, Чумашах, Сэнди-Шорс, аэропорту, на автовокзале и у каналов Веспуччи.")
+HS("Работы и локации", ".сто", "Степень износа определённых деталей автомобиля можно узнать в автомастерской (иконка гаечного ключа с отверткой на карте).")
+HS("Работы и локации", ".фед", "На первом этаже стоит NPC, у которого можно взять задание. Чтобы отбыть срок в федеральной тюрьме, нужно выполнять задачи. Например, помыть туалет. В определённое время тюрьма закрывает клетки на 5 минут, соответственно, в это время отбыть срок нельзя. Клетки закрываются в 20 и 55 минут каждого часа.")
+HS("Работы и локации", ".ферм", "На ферме для посадки каждого из растений нужен следующий опыт: Пшеница - 1195 опыта. Картофель - 1690 опыта. Капуста - 2450 опыта. Кукуруза - 3640 опыта. Тыква - 5250 опыта. Бананы - 7840 опыта.")
+HS("Работы и локации", ".штраф", "Чтобы оплатить штраф, приезжайте на штрафстоянку в здании DMV и спуститесь вниз. Там будет бот, у которого можно оплатить штраф.")
+
+HS("Навыки персонажа", ".вожден", "Вождение - навык повышается с увеличением времени за рулем. Чем больше Вы водите транспорт, тем быстрее растет навык. Прокачка улучшает управляемость транспортного средства.")
+HS("Навыки персонажа", ".вынос", "Выносливость - навык повышается при активном образе жизни. Чем больше Вы бегаете, тем быстрее он растет. При низком уровне персонаж не может прыгнуть дважды и падает. С повышением навыка увеличивается длительность беспрерывного бега и количество прыжков (максимум - 2 на последнем уровне).")
+HS("Навыки персонажа", ".дых", "Дыхание - навык увеличивается при длительном нахождении под водой. Чем больше Вы плаваете, тем быстрее он растет. С повышением навыка увеличивается время беспрерывного плавания под водой.")
+HS("Навыки персонажа", ".полет", "Пилотирование - навык увеличивается при управлении воздушным транспортом. Чем больше Вы летаете на самолете или вертолете, тем быстрее он растет. Также можно пройти курсы в летной школе (1 раз в 24 часа). Одно занятие дает +10 к навыку, стоимость - 2 000$. С прокачкой улучшается стабильность полета и управляемость воздушным транспортом.")
+HS("Навыки персонажа", ".сила", "Сила - навык силы повышается от физических нагрузок. Чем больше Вы занимаетесь в качалке (иконка бегущего человека на карте), тем быстрее повышается навык. Каждые 10% силы дают +0.5 кг к переносимому весу.")
+HS("Навыки персонажа", ".скрытн", "Скрытность - навык повышается за успешные уходы от погони (снижение уровня розыска). Чем чаще Вы скрываетесь от полиции, тем быстрее он растет. На максимуме дает 20% шанс, что при взломе зажигания госструктуры не получат уведомление.")
+HS("Навыки персонажа", ".стрельба", "Стрельба - навык растет при участии в перестрелках или тренировках. Чем лучше Вы стреляете и попадаете, тем быстрее он повышается. Рекомендуется тренироваться в тире оружейного магазина. Прокачка навыка увеличивает скорость перезарядки и перекатов, а также кучность стрельбы.")
+
+HS("Боевой пропуск и обновления", ".автопилот", "Автопилот работает, если на авто стоит блок автопилота (на всех электромобилях он есть по умолчанию). Зайдите в F2 - Настройки - Бинд клавиш и назначьте удобную клавишу. Затем поставьте метку на карте, сядьте в авто и нажмите эту клавишу.")
+HS("Боевой пропуск и обновления", ".арм", "Армреслинг находится в Палето около шерифов, а также около Магазина 24/7 №1.")
+HS("Боевой пропуск и обновления", ".багажникавто", "Багажник на крышу - элемент тюнинга. Устанавливается в LSC и увеличивает объем багажника авто.")
+HS("Боевой пропуск и обновления", ".байк", "Мотоцикл должен быть Ваш, нажимаете ctrl и едете на заднем колесе.")
+HS("Боевой пропуск и обновления", ".болезнь", "Вы не сможете заболеть до 3-го уровня персонажа включительно. Если вас интересует выполнение задания, вы можете заменить его или же повысить уровень персонажа. Более, к сожалению, никак.")
+HS("Боевой пропуск и обновления", ".ганг", "Majestic Арена (гангейм) - это место, где можно посоревноваться с другими игроками в навыках стрельбы. На карте находится снизу, а изображен в виде джойстика.")
+HS("Боевой пропуск и обновления", ".гособвес", "Государственные обвесы можно поставить на ряд машин в автосервисе вашей фракции или при покупке авто в Автосалоне. После покупки он навсегда привязывается к автомобилю и после ставится/снимается за вирты. Для каждой фракции нужно разблокировать свой обвес. Можно поставить обвес только своей фракции, также после увольнения обвес снимется при переспавне авто. Подходящие автомобили можно найти через новый фильтр в Автосалоне 7/9.")
+HS("Боевой пропуск и обновления", ".гособвесгде", "Фракционные автосервисы находятся: LSCSD - В Палетто, EMS - В Сенди-Шорс.")
+HS("Боевой пропуск и обновления", ".гособвесдоступ", "Через G можно настроить доступ к зажиганию вашего автомобиля с государственным обвесом. Другие доступы (багажник, спавн и т.д.) остаются только вашими личными. Автомобили с установленными гос. обвесами нельзя продать, передать, передать в семью, для этого нужно снять гос. обвес.")
+HS("Боевой пропуск и обновления", ".готов", "Для того чтобы готовить, вам нужен любой дом или апартаменты, 2 уровень персонажа или 2 уровень навыка в собирательстве, строителе или шахтере. Готовые блюда можно использовать для продажи в барах (цены обновляются раз в день после рестарта), для личных контрактов в гос семьях или для личного использования.")
+HS("Боевой пропуск и обновления", ".готов2", "Первый этап кулинарии - изучить рецепт. Для этого нужно выложить продукты в правильном порядке (для каждого он свой). Каждая попытка и правильный порядок повышает шанс на изучение. Второй этап - сама готовка. Когда вы выложите продукты и сыграете в мини-игры, запустится таймер готовки. Каждый час его можно ускорять в интерфейсе кухни. Важно забрать готовое блюдо сразу после готовности, так как оно начинает быстро портиться.")
+HS("Боевой пропуск и обновления", ".готовконтракт", "Для гос семей доступны новые личные контракты по развозу еды. Они действуют по аналогии с контрактом закладчика в крайм ветке контрактов.")
+HS("Боевой пропуск и обновления", ".гриль", "Краснопёрка - 600 г; Лещ - 600 г; Плотва - 600 г; Вобла - 600 г; Коричневый сом - 750 г; из такого веса Вы сможете пожарить 1 рыбу.")
+HS("Боевой пропуск и обновления", ".дрифт", "Дрифт-счётчик можно включить через F2 > Настройки > Основное > Дрифт-очки. Он появляется во время управляемого заноса и показывает количество заработанных очков. На карте вы можете увидеть зоны, где можно дрифтить и попасть в список топ-дрифтеров. Для этого нужен дрифт-чип и обязательно дрифтить по отмеченной зоне. В противном случае очки не засчитаются.")
+HS("Боевой пропуск и обновления", ".дрифт2", "Очки дрифта идут в статистику при набирании 3000 очков за раз и более.")
+HS("Боевой пропуск и обновления", ".животные", "Разделать на мясо можно кроликов, кабанов, оленей, коров, свиней и петухов. Домашних животных, которые гуляют по карте, можно гладить. Животные появляются по всей карте.")
+HS("Боевой пропуск и обновления", ".кд", "Перезарядка аренды авто 3 минуты.")
+HS("Боевой пропуск и обновления", ".клад", "Для поиска кладов Вам необходим металлоискатель и лопата, купить можно у NPC на рынке. Металлоискатель становится активным, как только Вы берете его в руки. Когда он найдет сокровища, то будут происходить визуальные и звуковые оповещения. От зеленого цвета до красного. Места расположения сокровищ: пляжи и архипелаги.")
+HS("Боевой пропуск и обновления", ".маг", "Можете купить в Магазине 24/7, либо на Маркетплейсе.")
+HS("Боевой пропуск и обновления", ".нитро", "Система закиси азота (Нитро) - устанавливается на автомобиль в LSC. Используется на Shift и увеличивает скорость ускорения, не влияя на максимальную скорость автомобиля. Сильно изнашивает двигатель авто. Может быть заправлен на АЗС.")
+HS("Боевой пропуск и обновления", ".охот", "Для занятия охотой необходимо купить новую лицензию в здании правительства, а также оружие и нож в охотничьем магазине. Там же можно устроиться на работу охотника у отдельного NPC. После трудоустройства в планшете появится новое приложение, через которое можно получать заказы на определенный вид добычи. Но охота доступна и без трудоустройства. От уровня навыка, используемого оружия (обычное оружие не наносит урон животным, а специализированное игрокам) и ножа при разделке добытой дичи зависит то, сколько вы получите мяса, какого качества будет шкура и какой шанс на получение особых трофеев.")
+HS("Боевой пропуск и обновления", ".охота", "Присылаю подробный гайд про охоту: https://wiki.majestic-rp.ru/ru/posts/ohota?search=мясн")
+HS("Боевой пропуск и обновления", ".охотворк", "Устроиться на работу охотником можно в охотничьем магазине (F3). Для этого требуется 5 уровень персонажа, либо 2 уровень в работах закладчика или грибника. Работа открывает доступ к новому приложению в планшете в котором вы можете брать заказы на определенную добычу, что принесет дополнительную прибыль в виде денег, опыта и очков навыка для улучшения профессии. Охотиться на животных можно и без устройства на работу охотника.")
+HS("Боевой пропуск и обновления", ".охотган", "Охотничье оружие практически не наносит урон игрокам, а обычное животным. Также охотничье оружие не выпадает при смерти. Список совместимых животных с оружием можете посмотреть в охотничьем магазине.")
+HS("Боевой пропуск и обновления", ".пожар", "Пожарный теперь отдельная работа, не связанная с фракцией EMS. Для устройства нужно получить 9 уровень персонажа, либо 3 ранг на работе угонщика или электрика. После трудоустройства и аренды автомобиля вам будут поступать вызовы. Для того чтобы взять из машины лестницу или огнетушитель, используйте G меню на ваш автомобиль. Если вы играете группой (до 4 человек), то вам будут поступать более сложные вызовы с большей оплатой.")
+HS("Боевой пропуск и обновления", ".пожаркар", "Второй автомобиль у работы пожарного открывается с 6 уровня. У него больший бак для воды и три дополнительных водомета, так что тушить возгорания командой быстрее.")
+HS("Боевой пропуск и обновления", ".порча", "Все продукты со временем портятся. Чем меньше процентов состояния блюда, тем меньше восстанавливает показателей и тем меньше его цена при продаже.")
+HS("Боевой пропуск и обновления", ".резня", "Чтобы разделать животное, Вам необходимо иметь при себе в руках нож (покупается в магазине 24/7), далее подходите к животному и нажимаете G - разделать животное.")
+HS("Боевой пропуск и обновления", ".рыба", "Присылаю подробный гайд про рыбалку: https://wiki.majestic-rp.ru/ru/posts/rybak?search=рыбалк")
+HS("Боевой пропуск и обновления", ".рюкзакбп", "Новый рюкзак `"Under Armo`" имеет на 6 ячеек больше обычных рюкзаков и переносимый вес в 30кг.")
+HS("Боевой пропуск и обновления", ".собир", "Работа собирательства доступна с первого уровня персонажа. В определенных местах на карте могут вырастать следующие культуры: Ягодные кусты, Кусты с травами, водоросли и морепродукты. При приближении к собираемому ресурсу на мини-карте появится блип. Чтобы собрать ресурсы, нужно взять в руки нож и зажать Е. Полученные ресурсы можно продавать торговцу на рынке, игрокам через маркетплейс или использовать в готовке.")
+HS("Боевой пропуск и обновления", ".собира", "Присылаю подробный гайд про собирательство: https://wiki.majestic-rp.ru/ru/posts/sobiratel?search=собир")
+HS("Боевой пропуск и обновления", ".собиргде", "Места сбора отмечены на интерактивной карте собирательства в вики: https://wiki.majestic-rp.ru/ru/map/gatherer")
+HS("Боевой пропуск и обновления", ".угонбп", "Чтобы угнать транспорт, Вам необходимо находиться в криминальной организации. Далее купить программатор ЭБУ на маркетплейсе или создать его в мастерской. Сесть на водительское место и нажать E.")
+HS("Боевой пропуск и обновления", ".уник", "Уникальные достижения может получить только один игрок на сервере. Если до выхода обновления шаг достижения уже преодолен, то это достижение не будет получено на этом сервере.")
+HS("Боевой пропуск и обновления", ".экрансмерти", "Карточка убийцы - устанавливается в F2 - Скины - Карточка убийцы. Показывается всем, кого вы оставили без сознания.")
+HS("Боевой пропуск и обновления", ".янкт", "Если я Вас телепортирую, у Вас сбросится квест. К сожалению, иных способов решения этой проблемы - нет. Нужно телепортировать?")
+HS("Боевой пропуск и обновления", ".янкт2", "Я не могу помочь Вам, так как Вы на Квесте в Янктоне. Если я что-либо с Вами сделаю, сбросится квест.")
+
+
+HS("Наказания", ".нрд", "/ajail 15 NRD{Left 7}")
+HS("Наказания", ".нрд30", "/ajail 30 NRD{Left 7}")
+HS("Наказания", ".нрд45", "/ajail 45 NRD{Left 7}")
+HS("Наказания", ".нрд60", "/ajail 60 NRD{Left 7}")
+HS("Наказания", ".нрд90", "/ajail 90 NRD{Left 7}")
+HS("Наказания", ".нрп", "/ajail 15 nonRP Поведение{Left 19}")
+HS("Наказания", ".нрп30", "/ajail 30 nonRP Поведение{Left 19}")
+HS("Наказания", ".нрп45", "/ajail 45 nonRP Поведение{Left 19}")
+HS("Наказания", ".нрп60", "/ajail 60 nonRP Поведение{Left 19}")
+HS("Наказания", ".нрп90", "/ajail 90 nonRP Поведение{Left 19}")
+HS("Наказания", ".дб", "/ajail 30 DB{Left 6}")
+HS("Наказания", ".дб45", "/ajail 45 DB{Left 6}")
+HS("Наказания", ".дб60", "/ajail 60 DB{Left 6}")
+HS("Наказания", ".дб75", "/ajail 75 DB{Left 6}")
+HS("Наказания", ".дб90", "/ajail 90 DB{Left 6}")
+HS("Наказания", ".дм", "/gunban 5 DM{Left 5}")
+HS("Наказания", ".дм120", "/ajail 120 DM{Left 7}")
+HS("Наказания", ".пг", "/ajail 35 PG{Left 6}")
+HS("Наказания", ".пг60", "/ajail 60 PG{Left 6}")
+HS("Наказания", ".пг75", "/ajail 75 PG{Left 6}")
+HS("Наказания", ".пг90", "/ajail 90 PG{Left 6}")
+HS("Наказания", ".оск", "/ajail 15 OOC Оскорбление.{Left 20}")
+HS("Наказания", ".ooc", "/mute 90 OOC in IC.{Left 14}")
+HS("Наказания", ".мзз", "/mute 30 Музыка в ЗЗ{Left 15}")
+HS("Наказания", ".мзз60", "/mute 60 Музыка в ЗЗ{Left 15}")
+HS("Наказания", ".тон", "/mute 30 ПО для изменения тональности голоса.{Left 40}")
+HS("Наказания", ".смник", "/ajail 720 До смены ника{Left 18}")
+HS("Наказания", ".смпол", "/ajail 720 До смены внешности{Left 48}")
+HS("Наказания", ".читс", "/hardban 9999 Cheat{Left 11}")
+HS("Наказания", ".уход", "/warn Уход от RP{Left 11}")
+HS("Наказания", ".уходб", "/hardban 4 Уход от RP{Left 13}")
+
+Cfg.Load()
+SetupTray()
+RegisterLiveHotstrings()
+TrgStore.AddCustoms()
+TrgStore.ready := true
+TrgStore.Sync()
+OnMessage(0x201, (w, l, m, h) => UI.OnLDown(w, l, m, h))
+OnMessage(0x202, (w, l, m, h) => Clicker.CaptureMouse(w, l, m, h))
+OnMessage(0x205, (w, l, m, h) => Clicker.CaptureMouse(w, l, m, h))
+OnMessage(0x208, (w, l, m, h) => Clicker.CaptureMouse(w, l, m, h))
+OnMessage(0x20C, (w, l, m, h) => Clicker.CaptureMouse(w, l, m, h))
+OnMessage(0x232, (w, l, m, h) => Overlay.EndMove(h))
+OnMessage(0x20A, (w, l, m, h) => Settings.OnWheel(w))
+Overlay.Create()
+Popup.Init()
+Binds.Fixed()
+Binds.Apply()
+ChatBinds.Apply()
+Clicker.Apply()
+Settings.Show(Th.TakeReopen())
+FirstRun.Show()
+SetTimer(() => TrimMem(true), -4000)
+SetTimer(() => TrimMem(true), -15000)
+SetTimer(TrimMem, 120000)
+SetTimer(() => Cfg.CheckDate(), 1000)
