@@ -4,7 +4,7 @@
 #UseHook
 
 SetWorkingDir(A_ScriptDir)
-APP_VERSION := "1.0.2"
+APP_VERSION := "1.0.3"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -96,6 +96,20 @@ WriteTextFile(path, text, encoding := "UTF-8") {
 }
 
 class Updater {
+    static Finish() {
+        global APP_VERSION
+        marker := A_ScriptFullPath ".update"
+        backup := A_ScriptFullPath ".bak"
+        if !FileExist(marker) || !FileExist(backup)
+            return
+        try {
+            if Trim(FileRead(marker, "UTF-8")) != "v" APP_VERSION
+                return
+            FileDelete(backup)
+            FileDelete(marker)
+        }
+    }
+
     static IsNewer(tag) {
         global APP_VERSION
         if !RegExMatch(tag, "^v(\d+)\.(\d+)\.(\d+)$", &m)
@@ -145,6 +159,7 @@ class Updater {
             if !InStr(downloaded, "#Requires AutoHotkey v2.0") || !InStr(downloaded, 'APP_VERSION := "' SubStr(tag, 2) '"')
                 throw Error("Загруженный файл не соответствует версии " tag)
             FileCopy(A_ScriptFullPath, A_ScriptFullPath ".bak", true)
+            WriteTextFile(A_ScriptFullPath ".update", tag, "UTF-8-RAW")
             FileMove(temp, A_ScriptFullPath, true)
             Reload()
         } catch as err {
@@ -10753,3 +10768,4 @@ SetTimer(() => TrimMem(true), -4000)
 SetTimer(() => TrimMem(true), -15000)
 SetTimer(TrimMem, 120000)
 SetTimer(() => Cfg.CheckDate(), 1000)
+Updater.Finish()
