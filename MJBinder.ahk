@@ -4,7 +4,7 @@
 #UseHook
 
 SetWorkingDir(A_ScriptDir)
-APP_VERSION := "1.0.0"
+APP_VERSION := "1.0.2"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -2552,8 +2552,8 @@ class Gfx {
 
     static GridHeight(s, nRest) {
         rows := (nRest + 2) // 3
-        thh := (rows > 2) ? 44 * s : 52 * s
-        return 210 * s + rows * (thh + 8 * s)
+        thh := (rows > 2) ? 38 * s : 52 * s
+        return 198 * s + rows * (thh + 8 * s)
     }
 
     static GridRects(w, s, nRest, off := 0) {
@@ -2561,14 +2561,14 @@ class Gfx {
         gap := 12 * s
         cw := (w - 2 * gap) / 3
         loop 3
-            out.Push([(A_Index - 1) * (cw + gap), -off, cw, 158 * s])
+            out.Push([(A_Index - 1) * (cw + gap), -off, cw, 150 * s])
         rows := (nRest + 2) // 3
-        thh := (rows > 2) ? 44 * s : 52 * s
+        thh := (rows > 2) ? 38 * s : 52 * s
         pitch := thh + 8 * s
         tw := (w - 16 * s) / 3
         loop nRest {
             i := A_Index - 1
-            out.Push([Mod(i, 3) * (tw + 8 * s), 202 * s + (i // 3) * pitch - off, tw, thh])
+            out.Push([Mod(i, 3) * (tw + 8 * s), 194 * s + (i // 3) * pitch - off, tw, thh])
         }
         return out
     }
@@ -2582,7 +2582,7 @@ class Gfx {
         st.off := Min(Max(st.off, 0), Max(0, total - cx.h))
         rc := this.GridRects(cx.w, s, st.rest.Length, st.off)
         fl := this.F(cx, 11, true)
-        this.TextAtY(gr, fl, "ВСЕ РАЗДЕЛЫ", 2 * s, 168 * s - st.off, 26 * s, Th.c.dim2)
+        this.TextAtY(gr, fl, "ВСЕ РАЗДЕЛЫ", 2 * s, 160 * s - st.off, 26 * s, Th.c.dim2)
         for i, sc in st.top {
             r := rc[i]
             col := HsCatColor(sc[1])
@@ -3588,7 +3588,7 @@ class Hover {
 HsCatIcon(cat) {
     static m := Map("Избранное", "star", "Телепорты", "pin", "Наказания", "shield", "Команды", "term"
         , "Ответы игрокам", "msg", "Дискорд", "headset"
-        , "Репорты", "ev", "Мероприятия", "ev", "Пол", "female"
+        , "Репорты", "ev", "Мероприятия", "ev"
         , "Справка по игре", "book", "Боевой пропуск и обновления", "ticket"
         , "Предметы и транспорт", "car", "Работы и локации", "briefcase"
         , "Навыки персонажа", "skill")
@@ -3598,7 +3598,7 @@ HsCatIcon(cat) {
 HsCatColor(cat) {
     static m := Map("Избранное", 0xFFFACC15, "Телепорты", 0xFF6EA0FF, "Наказания", 0xFFF87171, "Команды", 0xFFA78BFA
         , "Ответы игрокам", 0xFF34D399, "Дискорд", 0xFF818CF8
-        , "Репорты", 0xFFFBBF24, "Мероприятия", 0xFFFF8A4B, "Пол", 0xFFF472B6
+        , "Репорты", 0xFFFBBF24, "Мероприятия", 0xFFFF8A4B
         , "Справка по игре", 0xFFFB923C, "Боевой пропуск и обновления", 0xFFE879F9
         , "Предметы и транспорт", 0xFF38BDF8, "Работы и локации", 0xFF84CC16
         , "Навыки персонажа", 0xFFC084FC)
@@ -5077,12 +5077,12 @@ GenderDraft(text, target) {
             , StrUpper(SubStr(to, 1, 1)) SubStr(to, 2))
     }
     if target = 2 {
-        text := RegExReplace(text, "([Яя]\s+(?:не\s+)?[А-Яа-яЁё]{3,}л)ся(?![А-Яа-яЁё])", "$1ась")
-        text := RegExReplace(text, "([Яя]\s+(?:не\s+)?[А-Яа-яЁё]{3,}л)(?![А-Яа-яЁё])", "$1а")
+        text := RegExReplace(text, "((?<![А-Яа-яЁё])[Яя]\s+(?:не\s+)?[А-Яа-яЁё]{3,}л)ся(?![А-Яа-яЁё])", "$1ась")
+        text := RegExReplace(text, "((?<![А-Яа-яЁё])[Яя]\s+(?:не\s+)?[А-Яа-яЁё]{3,}л)(?![А-Яа-яЁё])", "$1а")
         text := RegExReplace(text, "^Наказал\.", "Наказала.")
     } else {
-        text := RegExReplace(text, "([Яя]\s+(?:не\s+)?[А-Яа-яЁё]{3,}л)ась(?![А-Яа-яЁё])", "$1ся")
-        text := RegExReplace(text, "([Яя]\s+(?:не\s+)?[А-Яа-яЁё]{3,}л)а(?![А-Яа-яЁё])", "$1")
+        text := RegExReplace(text, "((?<![А-Яа-яЁё])[Яя]\s+(?:не\s+)?[А-Яа-яЁё]{3,}л)ась(?![А-Яа-яЁё])", "$1ся")
+        text := RegExReplace(text, "((?<![А-Яа-яЁё])[Яя]\s+(?:не\s+)?[А-Яа-яЁё]{3,}л)а(?![А-Яа-яЁё])", "$1")
         text := RegExReplace(text, "^Наказала\.", "Наказал.")
     }
     return text
@@ -5115,11 +5115,6 @@ SayEN(text, *) {
     SendInput("{Text}" Fill(text))
 }
 
-SayRU(text, *) {
-    LayoutRU()
-    SendInput("{Text}" Fill(text))
-}
-
 HSL(cat, trig, text, fn) {
     h := {it: 0}
     h.it := TrgStore.AddBuilt(cat, trig, text, (*) => fn(GenderReply(h.it)), true)
@@ -5137,16 +5132,6 @@ DiscordReplies() {
     ] {
         for trig in r[1]
             HSL("Дискорд", trig, r[2], SayEN)
-    }
-}
-
-GenderReplies() {
-    for r in [
-        [[".н"], "Выдал%gender% наказание игроку."],
-        [[".пред"], "Прудепредил%gender% Игрока о нарушении."],
-    ] {
-        for trig in r[1]
-            HSL("Пол", trig, r[2], SayRU)
     }
 }
 
@@ -5170,7 +5155,6 @@ Snow() {
 
 RegisterLiveHotstrings() {
     DiscordReplies()
-    GenderReplies()
     for t in [".ку", "/re"]
         HSL("Репорты", t, "Приветствую, иду, ожидайте.", Reply_Hello)
     HSF("Команды", "/sd", "/setdim [дименшен]{Left 3}", (*) => (LayoutRU(), SendInput("/setdim  " Cfg.Dimension "{left 3}")))
