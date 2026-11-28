@@ -4,6 +4,7 @@
 #UseHook
 
 SetWorkingDir(A_ScriptDir)
+APP_VERSION := "1.0.0"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -91,6 +92,67 @@ WriteTextFile(path, text, encoding := "UTF-8") {
     } finally {
         if FileExist(temp)
             try FileDelete(temp)
+    }
+}
+
+class Updater {
+    static IsNewer(tag) {
+        global APP_VERSION
+        if !RegExMatch(tag, "^v(\d+)\.(\d+)\.(\d+)$", &m)
+            throw Error("Некорректная версия релиза: " tag)
+        current := StrSplit(APP_VERSION, ".")
+        loop 3 {
+            if Integer(m[A_Index]) != Integer(current[A_Index])
+                return Integer(m[A_Index]) > Integer(current[A_Index])
+        }
+        return false
+    }
+
+    static Check() {
+        global APP_VERSION
+        if A_IsCompiled {
+            MsgBox("Обновление доступно только для MJBinder.ahk.", "Обновление")
+            return
+        }
+        temp := A_ScriptFullPath "." DllCall("GetCurrentProcessId") ".download"
+        try {
+            req := ComObject("WinHttp.WinHttpRequest.5.1")
+            req.SetTimeouts(5000, 5000, 15000, 15000)
+            req.Open("GET", "https://api.github.com/repos/StickyEwoks/AdminBinder/releases/latest", false)
+            req.SetRequestHeader("User-Agent", "MJBinder")
+            req.SetRequestHeader("Accept", "application/vnd.github+json")
+            req.Send()
+            if req.Status != 200
+                throw Error("GitHub вернул код " req.Status)
+            release := Json.Parse(req.ResponseText)
+            tag := release.Get("tag_name", "")
+            if !this.IsNewer(tag) {
+                MsgBox("У вас последняя версия: v" APP_VERSION, "Обновление")
+                return
+            }
+            url := ""
+            for asset in release.Get("assets", []) {
+                if asset.Get("name", "") = "MJBinder.ahk"
+                    url := asset.Get("browser_download_url", "")
+            }
+            expected := "https://github.com/StickyEwoks/AdminBinder/releases/download/" tag "/MJBinder.ahk"
+            if url != expected
+                throw Error("В релизе " tag " нет файла MJBinder.ahk")
+            if MsgBox("Доступна версия " tag ". Установить её и перезапустить биндер?", "Обновление", "YesNo") != "Yes"
+                return
+            Download(url, temp)
+            downloaded := FileRead(temp, "UTF-8")
+            if !InStr(downloaded, "#Requires AutoHotkey v2.0") || !InStr(downloaded, 'APP_VERSION := "' SubStr(tag, 2) '"')
+                throw Error("Загруженный файл не соответствует версии " tag)
+            FileCopy(A_ScriptFullPath, A_ScriptFullPath ".bak", true)
+            FileMove(temp, A_ScriptFullPath, true)
+            Reload()
+        } catch as err {
+            MsgBox("Не удалось обновить биндер: " err.Message, "Обновление", "Iconx")
+        } finally {
+            if FileExist(temp)
+                try FileDelete(temp)
+        }
     }
 }
 
@@ -2225,6 +2287,7 @@ class Gfx {
     static HeadBitmap(w, h) => this.Render(w, h, (cx) => Gfx.DrawHead(cx), Th.c.bar)
 
     static DrawHead(cx) {
+        global APP_VERSION
         s := cx.s
         gr := cx.gr
         pts := this.Scl([25, 13, 16, 25, 23, 25, 22, 33, 31, 21, 24, 21], 0, 0, s)
@@ -2232,7 +2295,7 @@ class Gfx {
         pn := this.IPen(Th.c.hi, 1.6 * s)
         this.Poly(gr, pn, pts, true)
         DllCall("gdiplus\GdipDeletePen", "Ptr", pn)
-        this.TextAt(gr, this.F(cx, 15, true), "MJBinder", 44 * s, cx.h, Th.c.hi)
+        this.TextAt(gr, this.F(cx, 15, true), "MJBinder  v" APP_VERSION, 44 * s, cx.h, Th.c.hi)
         this.Rect(gr, 0, cx.h - 1 * s, cx.w, 1 * s, Th.c.line0)
     }
 
@@ -5485,9 +5548,9 @@ class Settings {
         Gfx.SetImage(this.sideCard, Gfx.SideCardBitmap(pw, ph, Cfg.Day, Cfg.Goal, UI.Pretty(Cfg.MenuKey)))
     }
 
-    static PageHead(title, sub, tw := 420) {
+    static PageHead(title, sub, tw := 420, sw := 520) {
         t := UI.Label(this.g, this.X0, 66, tw, 30, title, Th.s.hi, "s15 bold")
-        s := UI.Label(this.g, this.X0, 96, 520, 22, sub, UI.DIM, "s10 norm")
+        s := UI.Label(this.g, this.X0, 96, sw, 22, sub, UI.DIM, "s10 norm")
         this.pg.Push(t, s)
         return s
     }
@@ -5770,7 +5833,8 @@ class Settings {
     static BuildSet() {
         this.pg := []
         g := this.g
-        this.PageHead("Настройки", "Персонаж, счётчик и команды при входе")
+        this.PageHead("Настройки", "Персонаж, счётчик и команды при входе", 420, 450)
+        this.pg.Push(UI.Btn(g, 690, 74, 146, 34, "Обновить", () => Updater.Check(), "o", Th.c.bg, "reload"))
 
         this.Cd(220, 130, 160, 148, "ПЕРСОНАЖ")
         gg := []
@@ -10373,6 +10437,7 @@ HS("Репорты", ".акт", "Ваша проблема актуальна?")
 HS("Репорты", ".неактив", "Обращение неактивно больше минуты, вынужден его закрыть. Если вопрос остается нерешенным, создайте новое обращение и ждите ответа.")
 HS("Репорты", ".амни", "Я выдал вам минимальное наказание, оно не подлежит амнистии.")
 HS("Репорты", ".амнистия", "Амнистию может выдать только тот администратор, от которого вы получили наказание. Обратитесь к нему в репорте, написав именной репорт на его имя, или в Discord.")
+HS("Репорты", ".накт", "Вы получили наказание по тикету. Если у вас есть вопросы, Вы можете проверить информацию в личном кабинете: https://id.majestic-rp.ru/support в разделе нашего сервера во вкладке `"Наказания`" или же связаться с администратором, который рассматривал тикет.")
 HS("Репорты", ".анлак", "Наказать не смогу, не видел полной ситуации происходящего.")
 HS("Репорты", ".баг", "Мы осведомлены о проблеме и передали её разработчикам. Приносим извинения за доставленные неудобства.")
 HS("Репорты", ".багдс", "Передайте эту информацию в Сообщить-о-Баге, в Официальном Дискорд-канале Majestic.")
