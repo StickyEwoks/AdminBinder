@@ -4,7 +4,7 @@
 #UseHook
 
 SetWorkingDir(A_ScriptDir)
-APP_VERSION := "1.1.7"
+APP_VERSION := "1.1.8"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -1139,8 +1139,8 @@ class UI {
         else {
             ed := g.Add("Edit", Format("x{} y{} w{} r1 Background{} c{} -E0x200 -Border {}"
                 , x + pad, y, w - 2 * pad, this.FIELD, Th.s.hi, opts), val)
-            frame.GetPos(, &fy, , &fh)
-            ed.GetPos(&ex, , &ew)
+            ControlGetPos(, &fy, , &fh, frame.Hwnd)
+            ControlGetPos(&ex, , &ew, , ed.Hwnd)
             eh := this.TextH(ed) + 2
             DllCall("SetWindowPos", "Ptr", ed.Hwnd, "Ptr", 0, "Int", ex, "Int", fy + (fh - eh) // 2, "Int", ew, "Int", eh, "UInt", 0x14)
         }
@@ -1261,7 +1261,7 @@ class UI {
 
     static SegClick(c) {
         p := this.CursorIn(c)
-        c.GetPos(, , &pw)
+        ControlGetPos(, , &pw, , c.Hwnd)
         n := this.SegLab[c.Hwnd].Length
         this.SegVals[c.Hwnd] := Min(n, Max(1, Floor(p[1] / (pw / n)) + 1))
         this.SegDraw(c)
@@ -1487,7 +1487,7 @@ class UI {
 
     static OnLDown(wParam, lParam, msg, hwnd) {
         if Settings.g && Settings.gridc && Settings.cur = "cheat" && Settings.hsMode = "grid" && hwnd = Settings.gridc.Hwnd {
-            Settings.gridc.GetPos(, , &w)
+            ControlGetPos(, , &w, , Settings.gridc.Hwnd)
             if (lParam & 0xFFFF) >= w - 14 * A_ScreenDPI / 96 && Settings.GridMax() > 0 {
                 SetTimer(() => Settings.GridDrag(), -1)
                 return 0
@@ -1501,7 +1501,7 @@ class UI {
             return
         x := lParam & 0xFFFF
         for b in UI.btnMap.Get(hwnd, []) {
-            b[1].GetPos(&bx, , &bw)
+            ControlGetPos(&bx, , &bw, , b[1].Hwnd)
             if x >= bx && x < bx + bw {
                 SetTimer(b[2], -1)
                 return
@@ -1612,7 +1612,7 @@ class Gfx {
     static Render(w, h, fn, bg := Th.c.bg) {
         if !this.Init() || !this.fam
             return 0
-        w := Max(1, Round(w)), h := Max(1, Round(h))
+        w := Max(1, this.Px(w)), h := Max(1, this.Px(h))
         bmp := 0, gr := 0, hbm := 0
         DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", w, "Int", h, "Int", 0, "Int", 0x22009, "Ptr", 0, "Ptr*", &bmp)
         if !bmp
@@ -1634,6 +1634,8 @@ class Gfx {
         return hbm
     }
 
+    static Px(n, dpi := A_ScreenDPI) => Round(n * dpi / 96)
+
     static SetImage(c, hbm) {
         if !hbm
             return
@@ -1644,7 +1646,9 @@ class Gfx {
                 DllCall("DeleteObject", "Ptr", old)
             return
         }
-        c.GetPos(, , &pw, &ph)
+        rc := Buffer(16, 0)
+        DllCall("GetClientRect", "Ptr", h, "Ptr", rc)
+        pw := NumGet(rc, 8, "Int"), ph := NumGet(rc, 12, "Int")
         DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 0, "Ptr", 0)
         old := DllCall("SendMessageW", "Ptr", h, "UInt", 0x172, "Ptr", 0, "Ptr", hbm, "Ptr")
         DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
@@ -4026,7 +4030,7 @@ Toast(text, ms := 1800, border := 0xFF8C4F) {
         UI.Alpha(t, 0)
         t.Show("NoActivate x-9999 y-9999")
         t.GetPos(, , &w, &h)
-        t.Move((A_ScreenWidth - w) // 2, 40)
+        t.Move((A_ScreenWidth - Gfx.Px(w)) // 2, 40)
         UI.Frame(t, border)
         UI.Alpha(t, 238)
     } catch {
@@ -6481,7 +6485,7 @@ class Settings {
         maxOff := this.bindVisible.Length - this.bindRows.Length
         if maxOff <= 0 || !this.bindBar.Visible
             return
-        this.bindBar.GetPos(, , , &h)
+        ControlGetPos(, , , &h, this.bindBar.Hwnd)
         thumb := Max(24 * A_ScreenDPI / 96, h * this.bindRows.Length / this.bindVisible.Length)
         loop {
             p := UI.CursorIn(this.bindBar)
@@ -6692,8 +6696,8 @@ class Settings {
         sf.OnEvent("DoubleClick", (*) => Settings.SearchClick())
         UI.Font_(g, "s11 norm")
         q := g.Add("Edit", Format("x{} y128 w190 r1 Background{} c{} -E0x200 -Border", 220 + 44, UI.FIELD, Th.s.hi), "")
-        sf.GetPos(, &fy, , &fh)
-        q.GetPos(&ex, , &ew)
+        ControlGetPos(, &fy, , &fh, sf.Hwnd)
+        ControlGetPos(&ex, , &ew, , q.Hwnd)
         eh := UI.TextH(q) + 2
         DllCall("SetWindowPos", "Ptr", q.Hwnd, "Ptr", 0, "Int", ex, "Int", fy + (fh - eh) // 2, "Int", ew, "Int", eh, "UInt", 0x14)
         SendMessage(0x1501, 1, StrPtr("Поиск по триггеру и тексту…"), q)
@@ -6849,7 +6853,7 @@ class Settings {
 
     static SearchClick() {
         p := UI.CursorIn(this.sf)
-        this.sf.GetPos(, , &pw)
+        ControlGetPos(, , &pw, , this.sf.Hwnd)
         if this.q.Value != "" && p[1] >= pw - 46 * (A_ScreenDPI / 96) {
             this.q.Value := ""
             this.Filter()
@@ -6925,7 +6929,7 @@ class Settings {
 
     static GridAt() {
         p := UI.CursorIn(this.gridc)
-        this.gridc.GetPos(, , &pw, &ph)
+        ControlGetPos(, , &pw, &ph, this.gridc.Hwnd)
         s := A_ScreenDPI / 96
         if p[1] < 0 || p[2] < 0 || p[1] >= pw || p[2] >= ph
             return 0
@@ -6973,7 +6977,7 @@ class Settings {
     static GridMax() {
         if !this.gridState || !this.gridc
             return 0
-        this.gridc.GetPos(, , , &ph)
+        ControlGetPos(, , , &ph, this.gridc.Hwnd)
         return Max(0, Gfx.GridHeight(A_ScreenDPI / 96, this.gridState.rest.Length) - ph)
     }
 
@@ -6981,7 +6985,7 @@ class Settings {
         mx := this.GridMax()
         if mx <= 0
             return
-        this.gridc.GetPos(, , , &ph)
+        ControlGetPos(, , , &ph, this.gridc.Hwnd)
         loop {
             p := UI.CursorIn(this.gridc)
             this.gridOff := Min(Max(p[2] / ph, 0), 1) * mx
@@ -7186,7 +7190,7 @@ class Settings {
             return
         this.hsSel := ents[i].it.idx
         s := A_ScreenDPI / 96
-        this.hs.GetPos(, , , &ph)
+        ControlGetPos(, , , &ph, this.hs.Hwnd)
         top := ents[i].y * s
         if i > 1 && ents[i - 1].hdr
             top -= ents[i - 1].h * s
@@ -7228,7 +7232,7 @@ class Settings {
     }
 
     static HsMax() {
-        this.hs.GetPos(, , , &ph)
+        ControlGetPos(, , , &ph, this.hs.Hwnd)
         return Max(0, this.hsTotal * (A_ScreenDPI / 96) - ph)
     }
 
@@ -7243,7 +7247,9 @@ class Settings {
                 DllCall("DeleteObject", "Ptr", old)
             return
         }
-        ctl.GetPos(, , &pw, &ph)
+        rc := Buffer(16, 0)
+        DllCall("GetClientRect", "Ptr", h, "Ptr", rc)
+        pw := NumGet(rc, 8, "Int"), ph := NumGet(rc, 12, "Int")
         DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 0, "Ptr", 0)
         old := DllCall("SendMessageW", "Ptr", h, "UInt", 0x172, "Ptr", 0, "Ptr", hbm, "Ptr")
         DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
@@ -7270,7 +7276,7 @@ class Settings {
 
     static HsAt() {
         p := UI.CursorIn(this.hs)
-        this.hs.GetPos(, , &pw, &ph)
+        ControlGetPos(, , &pw, &ph, this.hs.Hwnd)
         s := A_ScreenDPI / 96
         if p[1] < 0 || p[2] < 0 || p[1] >= pw || p[2] >= ph
             return [0, false, false]
@@ -7331,7 +7337,7 @@ class Settings {
         mx := this.HsMax()
         if mx <= 0
             return
-        this.hs.GetPos(, , , &ph)
+        ControlGetPos(, , , &ph, this.hs.Hwnd)
         loop {
             p := UI.CursorIn(this.hs)
             this.hsOff := Min(Max(p[2] / ph, 0), 1) * mx
@@ -7475,8 +7481,8 @@ class Settings {
 }
 
 FitSearchEdit(sf, q, st) {
-    sf.GetPos(&sx, , &sw)
-    q.GetPos(&ex, &ey, , &eh)
+    ControlGetPos(&sx, , &sw, , sf.Hwnd)
+    ControlGetPos(&ex, &ey, , &eh, q.Hwnd)
     res := st.HasProp("reserve") ? Round(st.reserve) : Round(70 * A_ScreenDPI / 96)
     nw := Max(40, sx + sw - res - ex)
     DllCall("SetWindowPos", "Ptr", q.Hwnd, "Ptr", 0, "Int", ex, "Int", ey, "Int", nw, "Int", eh, "UInt", 0x14)
@@ -7513,8 +7519,8 @@ class TrgPage {
         sf.OnEvent("DoubleClick", (*) => TrgPage.SearchClick())
         UI.Font_(g, "s11 norm")
         q := g.Add("Edit", Format("x{} y128 w{} r1 Background{} c{} -E0x200 -Border", 220 + 44, 500, UI.FIELD, Th.s.hi), "")
-        sf.GetPos(, &fy, , &fh)
-        q.GetPos(&ex, , &ew)
+        ControlGetPos(, &fy, , &fh, sf.Hwnd)
+        ControlGetPos(&ex, , &ew, , q.Hwnd)
         eh := UI.TextH(q) + 2
         DllCall("SetWindowPos", "Ptr", q.Hwnd, "Ptr", 0, "Int", ex, "Int", fy + (fh - eh) // 2, "Int", ew, "Int", eh, "UInt", 0x14)
         q.OnEvent("Change", (*) => TrgPage.OnQuery())
@@ -7753,7 +7759,7 @@ class TrgPage {
         if !st
             return [0, ""]
         p := UI.CursorIn(this.cv)
-        this.cv.GetPos(, , &pw, &ph)
+        ControlGetPos(, , &pw, &ph, this.cv.Hwnd)
         if p[1] < 0 || p[2] < 0 || p[1] >= pw || p[2] >= ph
             return [0, ""]
         if st.mode = "cards" {
@@ -7896,7 +7902,7 @@ class TrgPage {
 
     static ScrollTo(i) {
         s := A_ScreenDPI / 96
-        this.cv.GetPos(, , , &ph)
+        ControlGetPos(, , , &ph, this.cv.Hwnd)
         if this.sec = "" {
             y := 30 * s + ((i - 1) // 3) * 96 * s
             h := 82 * s
@@ -7933,7 +7939,7 @@ class TrgPage {
 
     static SearchClick() {
         p := UI.CursorIn(this.sf)
-        this.sf.GetPos(, , &pw)
+        ControlGetPos(, , &pw, , this.sf.Hwnd)
         if this.q.Value != "" && p[1] >= pw - 46 * (A_ScreenDPI / 96) {
             this.q.Value := ""
             this.OnQuery()
@@ -8137,7 +8143,7 @@ class CatMenu {
             if it.HasOwnProp("sep") && it.sep
                 sep += 1
         }
-        ctl.GetPos(&cx, &cy, &cw, &ch)
+        ControlGetPos(&cx, &cy, &cw, &ch, ctl.Hwnd)
         pt := Buffer(8, 0)
         NumPut("Int", cx + cw, pt, 0)
         NumPut("Int", cy + ch + Round(4 * sc), pt, 4)
@@ -8354,7 +8360,7 @@ class TrgDlg {
         g.OnEvent("Escape", (*) => TrgDlg.Close())
         g.OnEvent("Close", (*) => TrgDlg.Close())
         Hover.Start(g)
-        S.g.GetPos(&sx, &sy, &sw, &sh)
+        WinGetPos(&sx, &sy, &sw, &sh, "ahk_id " S.g.Hwnd)
         sc := A_ScreenDPI / 96
         S.g.Opt("+Disabled")
         g.Show(Format("w{} h{} x{} y{}", W, H, sx + Round((sw - W * sc) / 2), sy + Round((sh - H * sc) / 2)))
@@ -8584,7 +8590,7 @@ class TrgCfg {
         g.OnEvent("Close", (*) => TrgCfg.Close())
         g.OnEvent("DropFiles", (gui, ctl, files, x, y) => TrgCfg.Got(files[1]))
         Hover.Start(g)
-        S.g.GetPos(&sx, &sy, &sw, &sh)
+        WinGetPos(&sx, &sy, &sw, &sh, "ahk_id " S.g.Hwnd)
         sc := A_ScreenDPI / 96
         S.g.Opt("+Disabled")
         g.Show(Format("w{} h{} x{} y{}", W, H, sx + Round((sw - W * sc) / 2), sy + Round((sh - H * sc) / 2)))
@@ -8704,7 +8710,7 @@ class BindDlg {
         g.OnEvent("Escape", (*) => BindDlg.Close())
         g.OnEvent("Close", (*) => BindDlg.Close())
         Hover.Start(g)
-        Settings.g.GetPos(&sx, &sy, &sw, &sh)
+        WinGetPos(&sx, &sy, &sw, &sh, "ahk_id " Settings.g.Hwnd)
         scale := A_ScreenDPI / 96
         Settings.g.Opt("+Disabled")
         g.Show(Format("w540 h540 x{} y{}", sx + Round((sw - 540 * scale) / 2), sy + Round((sh - 540 * scale) / 2)))
@@ -8958,7 +8964,7 @@ class LoginDlg {
         g.OnEvent("Escape", (*) => LoginDlg.Esc())
         g.OnEvent("Close", (*) => LoginDlg.Close())
         Hover.Start(g)
-        S.g.GetPos(&sx, &sy, &sw, &sh)
+        WinGetPos(&sx, &sy, &sw, &sh, "ahk_id " S.g.Hwnd)
         sc := A_ScreenDPI / 96
         S.g.Opt("+Disabled")
         g.Show(Format("w{} h{} x{} y{}", W, H, sx + Round((sw - W * sc) / 2), sy + Round((sh - H * sc) / 2)))
@@ -9474,7 +9480,7 @@ class IconDlg {
         if !st
             return [0, 0]
         p := UI.CursorIn(this.cv)
-        this.cv.GetPos(, , &pw, &ph)
+        ControlGetPos(, , &pw, &ph, this.cv.Hwnd)
         s := A_ScreenDPI / 96
         for r in st.itemR {
             if p[1] >= r[2] && p[1] < r[2] + r[4] && p[2] >= Max(0, r[3]) && p[2] < Min(ph, r[3] + r[5])
@@ -9811,7 +9817,7 @@ class ThemePage {
         if !st
             return [0, ""]
         p := UI.CursorIn(this.cv)
-        this.cv.GetPos(, , &pw, &ph)
+        ControlGetPos(, , &pw, &ph, this.cv.Hwnd)
         if p[1] < 0 || p[2] < 0 || p[1] >= pw || p[2] >= ph
             return [0, ""]
         for i, r in st.favs {
@@ -9899,7 +9905,7 @@ class ThemePage {
         else
             this.sel := Min(n, Max(1, this.sel + d))
         s := A_ScreenDPI / 96
-        this.cv.GetPos(, , , &ph)
+        ControlGetPos(, , , &ph, this.cv.Hwnd)
         y := ((this.sel - 1) // 3) * 134 * s
         if y - this.off < 0
             this.off := y
@@ -10088,7 +10094,7 @@ class ColorPick {
         Hover.Start(g)
         this.Paint(true)
 
-        dlg.GetPos(&dx, &dy, &dw, &dh)
+        WinGetPos(&dx, &dy, &dw, &dh, "ahk_id " dlg.Hwnd)
         sc := A_ScreenDPI / 96
         pw := Round(winW * sc), ph := Round(winH * sc)
         mi := Buffer(40, 0)
@@ -10130,7 +10136,7 @@ class ColorPick {
     }
 
     static Inside(ctl, mx, my) {
-        ctl.GetPos(&x, &y, &w, &h)
+        ControlGetPos(&x, &y, &w, &h, ctl.Hwnd)
         return mx >= x && mx < x + w && my >= y && my < y + h
     }
 
@@ -10174,14 +10180,14 @@ class ColorPick {
 
     static Drag(mx, my) {
         if this.dragMode = 1 {
-            this.sv.GetPos(&x, &y, &w, &h)
+            ControlGetPos(&x, &y, &w, &h, this.sv.Hwnd)
             ns := Min(1, Max(0, (mx - x) / w))
             nv := 1 - Min(1, Max(0, (my - y) / h))
             if ns = this.s && nv = this.v
                 return
             this.s := ns, this.v := nv
         } else {
-            this.hb.GetPos(&x, &y, &w)
+            ControlGetPos(&x, &y, &w, , this.hb.Hwnd)
             nh := Min(359.99, Max(0, (mx - x) / w * 360))
             if nh = this.h
                 return
@@ -10191,7 +10197,7 @@ class ColorPick {
     }
 
     static PickPal(mx, my) {
-        this.pl.GetPos(&x, &y, &w, &h)
+        ControlGetPos(&x, &y, &w, &h, this.pl.Hwnd)
         sc := A_ScreenDPI / 96
         for i, c in this.Cols {
             r := this.PalRect(i, w, h, sc)
@@ -10356,7 +10362,7 @@ class ThemeDlg {
         g.OnEvent("Escape", (*) => ThemeDlg.Close())
         g.OnEvent("Close", (*) => ThemeDlg.Close())
         Hover.Start(g)
-        S.g.GetPos(&sx, &sy, &sw, &sh)
+        WinGetPos(&sx, &sy, &sw, &sh, "ahk_id " S.g.Hwnd)
         sc := A_ScreenDPI / 96
         S.g.Opt("+Disabled")
         g.Show(Format("w{} h{} x{} y{}", W, H, sx + Round((sw - W * sc) / 2), sy + Round((sh - H * sc) / 2)))
