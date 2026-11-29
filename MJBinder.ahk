@@ -4,7 +4,7 @@
 #UseHook
 
 SetWorkingDir(A_ScriptDir)
-APP_VERSION := "1.0.3"
+APP_VERSION := "1.1.6"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -50,9 +50,41 @@ SideIconList() => ["main", "star", "keys", "set", "ev", "iss", "table", "cheat",
     , "check", "pin", "term", "msg", "shield", "headset", "user", "male", "female", "search", "bolt", "play"
     , "list", "eye", "palette", "power", "reload", "save", "pencil", "plus", "minus", "stop", "trash"]
 
+CustomIconPath(id) => DATA_DIR "\icons\" id ".png"
+
+CustomIcons(reload := false) {
+    static m := 0
+    if !m || reload {
+        m := Map()
+        raw := ""
+        try raw := IniRead(INI_FILE, "CustomIcons")
+        for ln in StrSplit(raw, "`n", "`r") {
+            p := InStr(ln, "=")
+            if !p
+                continue
+            id := SubStr(ln, 1, p - 1)
+            if RegExMatch(id, "^u\d+$") && FileExist(CustomIconPath(id))
+                m[id] := (SubStr(ln, p + 1) = "1")
+        }
+    }
+    return m
+}
+
+IconNames() {
+    out := SideIconList()
+    cust := CustomIcons()
+    loop 99 {
+        if cust.Has("u" A_Index)
+            out.Push("u" A_Index)
+    }
+    return out
+}
+
 SideIcon(id, def) {
     v := IniRead(INI_FILE, "SideIcons", id, "")
     if v != "" {
+        if CustomIcons().Has(v)
+            return v
         for n in SideIconList() {
             if n = v
                 return n
@@ -60,9 +92,6 @@ SideIcon(id, def) {
     }
     return def
 }
-
-
-
 
 HotCond(key, fn) {
     static m := Map()
@@ -403,7 +432,7 @@ class Th {
         SetTimer(() => Th.Activate(d), -1)
     }
 
-    static Activate(d) {
+    static Activate(d, msg := "") {
 
         if this.busy {
             this.pend := d
@@ -435,11 +464,11 @@ class Th {
             n := this.pend
             this.pend := 0
             if n.id != this.id {
-                SetTimer(() => Th.Activate(n), -1)
+                SetTimer(() => Th.Activate(n, msg), -1)
                 return
             }
         }
-        Toast("Тема «" d.name "» применена")
+        Toast(msg != "" ? msg : "Тема «" d.name "» применена")
     }
 
     static busy := false, pend := 0
@@ -448,15 +477,15 @@ class Th {
         doA := a && a.vis, doB := b && b.vis
         if !doA && !doB
             return
-        t0 := A_TickCount, dur := 120
+        t0 := A_TickCount, dur := 120, overlayAlpha := Overlay.OpacityAlpha()
         loop {
             k := Min(1, (A_TickCount - t0) / dur)
             e := k * k * (3 - 2 * k)
             if doA
                 UI.Alpha(a.ng, Round(255 * e))
             if doB {
-                UI.Alpha(b.ng, Round(225 * e))
-                UI.Alpha(b.old, Round(225 * (1 - e)))
+                UI.Alpha(b.ng, Round(overlayAlpha * e))
+                UI.Alpha(b.old, Round(overlayAlpha * (1 - e)))
             }
             if k >= 1
                 break
@@ -616,7 +645,7 @@ class Cfg {
     static Dis := ""
     static DisGA := ""
     static DisZGA := ""
-    static X := 0, Y := 0, OverlayHidden := 0
+    static X := 0, Y := 0, OverlayHidden := 0, OverlayOpacity := 80
     static Fraction := 7
     static Dimension := 222
     static Fam := 6
@@ -635,7 +664,7 @@ class Cfg {
     static LoginDefs := [
         ["/templeader", "templeader"], ["/gm", "gm"], ["/esp 3", "esp"],
         ["/chide", "chide"], ["/settimelocal", "settime"], ["/dl", "dl"],
-        ["/setdim ", "setdim"], ["/setweatherlocal extrasunny", "weather"],
+        ["/setweatherlocal extrasunny", "weather"],
         ["/togglesnow 0", "snow"], ["/advtoggle 0", "advtoggle"]
     ]
     static Login := Map()
@@ -644,7 +673,7 @@ class Cfg {
     static LoginCustom := []
     static LoginNext := 1
     static LoginLab := Map("templeader", "/templeader", "gm", "/gm", "esp", "/esp 3", "chide", "/chide"
-        , "settime", "/settime", "dl", "/dl", "setdim", "/setdim", "weather", "/weather", "snow", "/snow", "advtoggle", "/advtoggle")
+        , "settime", "/settime", "dl", "/dl", "weather", "/weather", "snow", "/snow", "advtoggle", "/advtoggle")
 
     static LoginLoad() {
         this.LoginHide := Map()
@@ -702,6 +731,7 @@ class Cfg {
         this.X := ReadInt("Coords", "X", 0)
         this.Y := ReadInt("Coords", "Y", 0)
         this.OverlayHidden := ReadInt("Overlay", "Hidden", 0) = 1
+        this.OverlayOpacity := Min(100, Max(35, Round(ReadInt("Overlay", "Opacity", 80) / 5) * 5))
         this.Fraction := ReadInt("Fraction", "Fraction", 7)
         this.Dimension := ReadInt("Dimension", "Dimension", 222)
         this.Fam := ReadInt("fam", "fam", 6)
@@ -736,6 +766,7 @@ class Cfg {
         IniWrite(this.X, INI_FILE, "Coords", "X")
         IniWrite(this.Y, INI_FILE, "Coords", "Y")
         IniWrite(this.OverlayHidden, INI_FILE, "Overlay", "Hidden")
+        IniWrite(this.OverlayOpacity, INI_FILE, "Overlay", "Opacity")
         IniWrite(this.Fraction, INI_FILE, "Fraction", "Fraction")
         IniWrite(this.Dimension, INI_FILE, "Dimension", "Dimension")
         IniWrite(this.Fam, INI_FILE, "fam", "fam")
@@ -908,8 +939,22 @@ class Cfg {
     }
 }
 
+TextScaleK() {
+    try {
+        return Max(85, Min(120, Integer(IniRead(INI_FILE, "App", "TextScale", 100)))) / 100
+    }
+    return 1
+}
+
+DefFont() => FileExist(A_WinDir "\Fonts\bahnschrift.ttf") ? "Bahnschrift" : "Segoe UI"
+
 PickFont() {
-    return FileExist(A_WinDir "\Fonts\bahnschrift.ttf") ? "Bahnschrift" : "Segoe UI"
+    try {
+        f := Trim(IniRead(INI_FILE, "App", "Font", ""))
+        if f != ""
+            return f
+    }
+    return DefFont()
 }
 
 
@@ -964,7 +1009,14 @@ class UI {
     }
 
     static Font_(g, opts := "s11 norm", color := Th.s.hi) {
-        g.SetFont(opts " c" color, this.Font)
+        g.SetFont(this.ScaleOpts(opts) " c" color, this.Font)
+    }
+
+    static ScaleOpts(opts) {
+        k := Gfx.K()
+        if Abs(k - 1) < 0.005 || !RegExMatch(opts, "(?<![A-Za-z0-9])s(\d+(?:\.\d+)?)", &m)
+            return opts
+        return SubStr(opts, 1, m.Pos - 1) "s" Max(8, Round(m[1] * k)) SubStr(opts, m.Pos + m.Len)
     }
 
     static Label(g, x, y, w, h, text, color := Th.s.hi, opts := "s11 norm", bg := "") {
@@ -1449,7 +1501,7 @@ class UI {
 }
 
 class Gfx {
-    static tok := 0, fam := 0, ifam := 0, sf := 0
+    static tok := 0, fam := 0, ifam := 0, sf := 0, cimg := Map()
 
     static Init() {
         if this.tok
@@ -1474,6 +1526,71 @@ class Gfx {
         tf := 0
         DllCall("gdiplus\GdipStringFormatGetGenericTypographic", "Ptr*", &tf)
         this.sf := tf
+        this.fs := this.CalcScale()
+        this.us := TextScaleK()
+        return true
+    }
+
+    static us := 1
+
+    static K() {
+        this.Init()
+        return this.fs * this.us
+    }
+
+    static fs := 1
+
+    static CalcScale() {
+        if !this.fam || StrLower(UI.Font) = StrLower(DefFont())
+            return 1
+        bm := 0, gr := 0, rf := 0
+        DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", 4, "Int", 4, "Int", 0, "Int", 0x26200A, "Ptr", 0, "Ptr*", &bm)
+        if !bm
+            return 1
+        DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", bm, "Ptr*", &gr)
+        DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", DefFont(), "Ptr", 0, "Ptr*", &rf)
+        k := 1
+        if gr && rf {
+            smp := "Съешь ещё этих мягких французских булок. Abcdefghij Klmnopqrst 0123456789"
+            f1 := this.Font(20, 0, rf)
+            f2 := this.Font(20, 0, this.fam)
+            w1 := this.TextSize(gr, f1, smp)[1]
+            w2 := this.TextSize(gr, f2, smp)[1]
+            if w2 > 0
+                k := Max(0.72, Min(1, w1 / w2))
+            DllCall("gdiplus\GdipDeleteFont", "Ptr", f1)
+            DllCall("gdiplus\GdipDeleteFont", "Ptr", f2)
+        }
+        if rf
+            DllCall("gdiplus\GdipDeleteFontFamily", "Ptr", rf)
+        if gr
+            DllCall("gdiplus\GdipDeleteGraphics", "Ptr", gr)
+        DllCall("gdiplus\GdipDisposeImage", "Ptr", bm)
+        return k
+    }
+
+    static SetFamily(name) {
+        if !this.Init()
+            return false
+        fm := 0
+        DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", name, "Ptr", 0, "Ptr*", &fm)
+        if !fm
+            return false
+        if this.fam
+            DllCall("gdiplus\GdipDeleteFontFamily", "Ptr", this.fam)
+        this.fam := fm
+        this.fs := this.CalcScale()
+        return true
+    }
+
+    static HasFont(name) {
+        if !this.Init() || Trim(name) = ""
+            return false
+        fm := 0
+        DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", Trim(name), "Ptr", 0, "Ptr*", &fm)
+        if !fm
+            return false
+        DllCall("gdiplus\GdipDeleteFontFamily", "Ptr", fm)
         return true
     }
 
@@ -1535,7 +1652,7 @@ class Gfx {
 
     static Font(px, style := 0, fam := 0) {
         f := 0
-        DllCall("gdiplus\GdipCreateFont", "Ptr", fam ? fam : this.fam, "Float", px, "Int", style, "Int", 2, "Ptr*", &f)
+        DllCall("gdiplus\GdipCreateFont", "Ptr", fam ? fam : this.fam, "Float", fam ? px : px * this.fs * this.us, "Int", style, "Int", 2, "Ptr*", &f)
         return f
     }
 
@@ -1792,7 +1909,137 @@ class Gfx {
         DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
     }
 
+    static CustomImg(id) {
+        if this.cimg.Has(id)
+            return this.cimg[id]
+        img := 0
+        try DllCall("gdiplus\GdipCreateBitmapFromFile", "WStr", CustomIconPath(id), "Ptr*", &img)
+        this.cimg[id] := img
+        return img
+    }
+
+    static CustomFree(id) {
+        if !this.cimg.Has(id)
+            return
+        if this.cimg[id]
+            DllCall("gdiplus\GdipDisposeImage", "Ptr", this.cimg[id])
+        this.cimg.Delete(id)
+    }
+
+    static DrawCustom(gr, id, ox, oy, sz, col) {
+        img := this.CustomImg(id)
+        if !img
+            return
+        w := 0, h := 0
+        DllCall("gdiplus\GdipGetImageWidth", "Ptr", img, "UInt*", &w)
+        DllCall("gdiplus\GdipGetImageHeight", "Ptr", img, "UInt*", &h)
+        tint := CustomIcons().Get(id, false)
+        m := Buffer(100, 0)
+        NumPut("Float", tint ? 0 : 1, m, 0)
+        NumPut("Float", tint ? 0 : 1, m, 24)
+        NumPut("Float", tint ? 0 : 1, m, 48)
+        NumPut("Float", ((col >> 24) & 0xFF) / 255, m, 72)
+        NumPut("Float", 1, m, 96)
+        if tint {
+            NumPut("Float", ((col >> 16) & 0xFF) / 255, m, 80)
+            NumPut("Float", ((col >> 8) & 0xFF) / 255, m, 84)
+            NumPut("Float", (col & 0xFF) / 255, m, 88)
+        }
+        ia := 0
+        DllCall("gdiplus\GdipCreateImageAttributes", "Ptr*", &ia)
+        if !ia
+            return
+        DllCall("gdiplus\GdipSetImageAttributesColorMatrix", "Ptr", ia, "Int", 0, "Int", 1, "Ptr", m, "Ptr", 0, "Int", 0)
+        DllCall("gdiplus\GdipSetImageAttributesWrapMode", "Ptr", ia, "Int", 4, "UInt", 0, "Int", 0)
+        DllCall("gdiplus\GdipSetInterpolationMode", "Ptr", gr, "Int", 7)
+        pad := sz * 0.04
+        d := sz - 2 * pad
+        DllCall("gdiplus\GdipDrawImageRectRect", "Ptr", gr, "Ptr", img, "Float", ox + pad, "Float", oy + pad, "Float", d, "Float", d
+            , "Float", 0, "Float", 0, "Float", w, "Float", h, "Int", 2, "Ptr", ia, "Ptr", 0, "Ptr", 0)
+        DllCall("gdiplus\GdipDisposeImageAttributes", "Ptr", ia)
+    }
+
+    static IconImport(path, askFn) {
+        if !this.Init()
+            return ""
+        src := 0
+        DllCall("gdiplus\GdipCreateBitmapFromFile", "WStr", path, "Ptr*", &src)
+        if !src
+            return ""
+        w := 0, h := 0, fmt := 0
+        DllCall("gdiplus\GdipGetImageWidth", "Ptr", src, "UInt*", &w)
+        DllCall("gdiplus\GdipGetImageHeight", "Ptr", src, "UInt*", &h)
+        DllCall("gdiplus\GdipGetImagePixelFormat", "Ptr", src, "UInt*", &fmt)
+        dst := 0, gr := 0
+        if w > 0 && h > 0
+            DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", 64, "Int", 64, "Int", 0, "Int", 0x26200A, "Ptr", 0, "Ptr*", &dst)
+        if !dst {
+            DllCall("gdiplus\GdipDisposeImage", "Ptr", src)
+            return ""
+        }
+        DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", dst, "Ptr*", &gr)
+        DllCall("gdiplus\GdipSetInterpolationMode", "Ptr", gr, "Int", 7)
+        DllCall("gdiplus\GdipSetPixelOffsetMode", "Ptr", gr, "Int", 2)
+        DllCall("gdiplus\GdipGraphicsClear", "Ptr", gr, "UInt", 0)
+        sc := Min(64 / w, 64 / h)
+        dw := w * sc, dh := h * sc
+        dx := (64 - dw) / 2, dy := (64 - dh) / 2
+        DllCall("gdiplus\GdipDrawImageRectRect", "Ptr", gr, "Ptr", src, "Float", dx, "Float", dy, "Float", dw, "Float", dh
+            , "Float", 0, "Float", 0, "Float", w, "Float", h, "Int", 2, "Ptr", 0, "Ptr", 0, "Ptr", 0)
+        DllCall("gdiplus\GdipDeleteGraphics", "Ptr", gr)
+        DllCall("gdiplus\GdipDisposeImage", "Ptr", src)
+
+        hasAlpha := false
+        if fmt & 0x40000 {
+            total := 0, clear := 0
+            loop 32 {
+                py := Floor(dy) + (A_Index - 1) * Max(1, dh / 32)
+                loop 32 {
+                    px := Floor(dx) + (A_Index - 1) * Max(1, dw / 32)
+                    if px >= 64 || py >= 64
+                        continue
+                    c := 0
+                    DllCall("gdiplus\GdipBitmapGetPixel", "Ptr", dst, "Int", Floor(px), "Int", Floor(py), "UInt*", &c)
+                    total++
+                    if (c >> 24) < 40
+                        clear++
+                }
+            }
+            hasAlpha := total > 0 && clear / total >= 0.03
+        }
+        tint := hasAlpha ? (askFn(true) ? 1 : 0) : 0
+
+        id := ""
+        cust := CustomIcons()
+        loop 99 {
+            if !cust.Has("u" A_Index) {
+                id := "u" A_Index
+                break
+            }
+        }
+        ok := false
+        if id != "" {
+            this.CustomFree(id)
+            try {
+                DirCreate(DATA_DIR "\icons")
+                clsid := Buffer(16, 0)
+                DllCall("ole32\CLSIDFromString", "WStr", "{557CF406-1A04-11D3-9A73-0000F81EF32E}", "Ptr", clsid)
+                ok := !DllCall("gdiplus\GdipSaveImageToFile", "Ptr", dst, "WStr", CustomIconPath(id), "Ptr", clsid, "Ptr", 0)
+            }
+        }
+        DllCall("gdiplus\GdipDisposeImage", "Ptr", dst)
+        if !ok
+            return ""
+        IniWrite(tint, INI_FILE, "CustomIcons", id)
+        CustomIcons(true)
+        return id
+    }
+
     static Icon(gr, name, ox, oy, sz, col, bg, wid := 1.8) {
+        if SubStr(name, 1, 1) = "u" && CustomIcons().Has(name) {
+            this.DrawCustom(gr, name, ox, oy, sz, col)
+            return
+        }
         k := sz / 24
         lw := wid * k
         pn := this.IPen(col, lw)
@@ -3417,7 +3664,7 @@ class Gfx {
         }
     }
 
-    static IconPickBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawIconPick(cx, st), Th.c.card)
+    static IconPickBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawIconPick(cx, st), Th.c.bg)
 
     static DrawIconPick(cx, st) {
         s := cx.s
@@ -3458,7 +3705,7 @@ class Gfx {
         cell := 48 * s
         gap := 8 * s
         cols := Max(1, Floor((gw + gap) / (cell + gap)))
-        rows := (st.names.Length + cols - 1) // cols
+        rows := (st.names.Length + 1 + cols - 1) // cols
         gridTop := 28 * s
         gridH := cx.h - gridTop
         gridTotal := rows * (cell + gap) - gap
@@ -3483,12 +3730,140 @@ class Gfx {
             isz := 22 * s
             this.Icon(gr, n, x + (cell - isz) / 2, y + (cell - isz) / 2, isz, on ? Th.c.accL : (hot ? Th.c.hi : Th.c.dim), bg, 1.8)
         }
+        i := st.names.Length + 1
+        x := gx + Mod(i - 1, cols) * (cell + gap)
+        y := gridTop + ((i - 1) // cols) * (cell + gap) - st.iconOff
+        st.addR := (y + cell > gridTop && y < cx.h) ? [x, y, cell, cell] : 0
+        if st.addR {
+            hot := (st.hotCell = -1)
+            bg := hot ? Th.c.accL : Th.c.acc
+            this.FillRR(gr, x, y, cell, cell, 12 * s, bg)
+            this.Icon(gr, "plus", x + (cell - 22 * s) / 2, y + (cell - 22 * s) / 2, 22 * s, 0xFFFFFFFF, bg)
+        }
         this.ClipOff(gr)
         if st.iconMax > 0 {
             this.FillRR(gr, cx.w - 4 * s, gridTop, 3 * s, gridH, 1.5 * s, Th.c.field)
             thumb := Max(28 * s, gridH * gridH / gridTotal)
             this.FillRR(gr, cx.w - 4 * s, gridTop + (gridH - thumb) * st.iconOff / st.iconMax, 3 * s, thumb, 1.5 * s, Th.c.line2)
         }
+    }
+
+    static PickListBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawPickList(cx, st), Th.c.bg)
+
+    static DrawPickList(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        rh := st.rowH * s
+        gap := 4 * s
+        n := st.items.Length
+        total := n * (rh + gap) - (n ? gap : 0)
+        off := Min(Max(st.off, 0), Max(0, total - cx.h))
+        st.off := off
+        st.rects := []
+        st.edits := []
+        st.dels := []
+        aw := cx.w - (total > cx.h ? 12 * s : 0)
+        fnt := this.F(cx, 13)
+        fnb := this.F(cx, 13, true)
+        fs := this.F(cx, 11)
+        for i, it in st.items {
+            y := (i - 1) * (rh + gap) - off
+            st.rects.Push([0, y, aw, rh])
+            st.edits.Push(0)
+            st.dels.Push(0)
+            if y + rh < 0 || y > cx.h
+                continue
+            on := (i = st.sel)
+            hot := (i = st.hot)
+            bg := on ? Th.c.sel : (hot ? Th.c.field : Th.c.card)
+            this.FillRR(gr, 0, y, aw, rh, 12 * s, bg)
+            if on
+                this.StrokeRR(gr, 0.75, y + 0.75, aw - 1.5, rh - 1.5, 12 * s, Th.c.acc, 1.5)
+            else
+                this.StrokeRR(gr, 0.5, y + 0.5, aw - 1, rh - 1, 12 * s, hot ? Th.c.line2 : Th.c.line, 1)
+            right := 14 * s
+            if st.acts {
+                dr := [aw - 14 * s - 24 * s, y + (rh - 24 * s) / 2, 24 * s, 24 * s]
+                er := [dr[1] - 28 * s, dr[2], 24 * s, 24 * s]
+                st.dels[i] := dr
+                st.edits[i] := er
+                this.Icon(gr, "trash", dr[1] + 3 * s, dr[2] + 3 * s, 18 * s, (hot && st.hotKind = "del") ? 0xFFF87171 : Th.c.dim2, bg, 1.6)
+                this.Icon(gr, "pencil", er[1] + 3 * s, er[2] + 3 * s, 18 * s, (hot && st.hotKind = "edit") ? Th.c.accL : Th.c.dim2, bg, 1.6)
+                right := aw - er[1] + 8 * s
+            } else if it.mark {
+                this.Icon(gr, "check", aw - 32 * s, y + (rh - 18 * s) / 2, 18 * s, Th.c.accL, bg, 2)
+                right := 44 * s
+            }
+            if it.chip != "" {
+                cw := this.TextSize(gr, fs, it.chip)[1] + 22 * s
+                chh := 26 * s
+                cxp := aw - right - cw
+                cyp := y + (rh - chh) / 2
+                this.FillRR(gr, cxp, cyp, cw, chh, chh / 2, Th.c.field)
+                this.StrokeRR(gr, cxp + 0.5, cyp + 0.5, cw - 1, chh - 1, chh / 2, Th.c.line2, 1)
+                this.TextIn(gr, fs, it.chip, cxp, cyp, cw, chh, Th.c.txt2)
+                right += cw + 10 * s
+            }
+            if it.sub != "" {
+                this.TextRY(gr, fs, it.sub, aw - right, y, rh, Th.c.dim2)
+                right += this.TextSize(gr, fs, it.sub)[1] + 12 * s
+            }
+            maxw := aw - 16 * s - right - 6 * s
+            if it.sub2 != "" {
+                this.TextAtY(gr, fnb, this.Fit(gr, fnb, it.name, maxw), 16 * s, y + 4 * s, rh * 0.5, on ? Th.c.hi : Th.c.accL)
+                this.TextAtY(gr, fs, this.Fit(gr, fs, it.sub2, maxw), 16 * s, y + rh * 0.47, rh * 0.45, Th.c.dim)
+            } else if it.fam {
+                fm := 0
+                DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", it.name, "Ptr", 0, "Ptr*", &fm)
+                if fm {
+                    f := this.Font(16 * s, 0, fm)
+                    this.TextAtY(gr, f, this.Fit(gr, f, it.name, maxw), 16 * s, y, rh, on ? Th.c.hi : Th.c.txt2)
+                    DllCall("gdiplus\GdipDeleteFont", "Ptr", f)
+                    DllCall("gdiplus\GdipDeleteFontFamily", "Ptr", fm)
+                } else
+                    this.TextAtY(gr, fnt, this.Fit(gr, fnt, it.name, maxw), 16 * s, y, rh, Th.c.dim)
+            } else
+                this.TextAtY(gr, fnt, this.Fit(gr, fnt, it.name, maxw), 16 * s, y, rh, on ? Th.c.hi : Th.c.txt2)
+        }
+        if n = 0 && st.empty != ""
+            this.TextAtY(gr, fnt, st.empty, 6 * s, 0, 44 * s, Th.c.dim2)
+        if total > cx.h {
+            vh := cx.h - 4 * s
+            thh := Max(28 * s, vh * cx.h / total)
+            ty := 2 * s + (vh - thh) * off / (total - cx.h)
+            this.FillRR(gr, cx.w - 6 * s, ty, 4 * s, thh, 2 * s, Th.c.line2)
+        }
+    }
+
+    static FontPreviewBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawFontPreview(cx, st), Th.c.bg)
+
+    static DrawFontPreview(cx, st) {
+        s := cx.s
+        gr := cx.gr
+        this.FillRR(gr, 0, 0, cx.w, cx.h, 14 * s, Th.c.card)
+        this.StrokeRR(gr, 0.5, 0.5, cx.w - 1, cx.h - 1, 14 * s, Th.c.line, 1)
+        this.TextXY(gr, this.F(cx, 10, true), "ПРЕДПРОСМОТР", 18 * s, 14 * s, Th.c.dim2)
+        fm := 0
+        DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", st.name, "Ptr", 0, "Ptr*", &fm)
+        if !fm {
+            this.TextXY(gr, this.F(cx, 13), "Шрифт не найден", 18 * s, 44 * s, Th.c.dim)
+            return
+        }
+        pad := 18 * s
+        mw := cx.w - 2 * pad
+        y := 38 * s
+        for ln in [[st.name, 20, 0, Th.c.accL], ["Aa Бб Яя 0123", 34, 0, Th.c.hi]
+            , ["Приветствую, иду, ожидайте.", 17, 0, Th.c.txt2], ["Приветствую, иду, ожидайте.", 17, 1, Th.c.txt2]
+            , ["abcdefghijklmnopqrstuvwxyz", 12, 0, Th.c.dim]
+            , ["абвгдеёжзийклмнопрстуфхцчшщъыьэюя", 12, 0, Th.c.dim]
+            , ["0123456789 .,:;!?/%()+-=", 12, 0, Th.c.dim]] {
+            f := this.Font(ln[2] * s, ln[3], fm)
+            txt := this.Fit(gr, f, ln[1], mw)
+            this.TextXY(gr, f, txt, pad, y, ln[4])
+            y += this.TextSize(gr, f, "Ag")[2] + 5 * s
+            DllCall("gdiplus\GdipDeleteFont", "Ptr", f)
+        }
+        DllCall("gdiplus\GdipDeleteFontFamily", "Ptr", fm)
     }
 
     static ThemeChipsBitmap(w, h, st) => this.Render(w, h, (cx) => Gfx.DrawThemeChips(cx, st), Th.c.bg)
@@ -3703,7 +4078,9 @@ class Counter {
 class Overlay {
     static g := 0, tDay := 0, tWeek := 0, tDot := 0, shown := true, active := false, moving := false
 
-    static Create(alpha := 225) {
+    static OpacityAlpha() => Round(255 * Cfg.OverlayOpacity / 100)
+
+    static Create(alpha := "") {
         g := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20 +E0x80000")
         g.BackColor := UI.BG
         g.MarginX := 0, g.MarginY := 0
@@ -3718,7 +4095,7 @@ class Overlay {
         this.g := g
         this.shown := !Cfg.OverlayHidden
         this.Update()
-        UI.Alpha(g, alpha)
+        UI.Alpha(g, alpha = "" ? this.OpacityAlpha() : alpha)
         UI.Frame(g, 0x404040)
         g.Show("NoActivate x" Cfg.X " y" Cfg.Y " w244 h30" (this.shown ? "" : " Hide"))
     }
@@ -3743,7 +4120,7 @@ class Overlay {
     static RecolorDone(o) {
         if !o
             return
-        UI.Alpha(o.ng, 225)
+        UI.Alpha(o.ng, this.OpacityAlpha())
         UI.Forget(o.old)
         try o.old.Destroy()
     }
@@ -3820,6 +4197,16 @@ class Overlay {
             Toast("Не удалось сохранить видимость счётчика")
         try UI.BtnSet(Settings.overlayVisibilityBtn, this.shown ? "Скрыть" : "Показать", "", this.shown ? "g" : "p")
     }
+
+    static AdjustOpacity(step) {
+        Cfg.OverlayOpacity := Min(100, Max(35, Cfg.OverlayOpacity + step))
+        if this.g
+            UI.Alpha(this.g, this.OpacityAlpha())
+        try Settings.overlayOpacityText.Text := Cfg.OverlayOpacity "%"
+        try IniWrite(Cfg.OverlayOpacity, INI_FILE, "Overlay", "Opacity")
+        catch Error
+            Toast("Не удалось сохранить прозрачность счётчика")
+    }
 }
 
 ChatCustom(cmd) {
@@ -3847,15 +4234,6 @@ Act_Vhod() {
         ChatRaw("/settimelocal " Cfg.SetTime "{Enter}")
     if L["dl"]
         ChatRaw("/dl{Enter}")
-    if L["setdim"] {
-        Send("{T}")
-        Sleep(300)
-        Send("/setdim  " Cfg.Dimension "{left 3}")
-        while !GetKeyState("Enter", "P")
-            Sleep(100)
-        while GetKeyState("Enter", "P")
-            Sleep(50)
-    }
     if L["weather"]
         ChatRaw("/setweatherlocal extrasunny{Enter}")
     if L["snow"]
@@ -4884,24 +5262,37 @@ class TrgStore {
             return
         HotIf(NotOurs)
         for trig in this.active
-            try Hotstring(":?:" trig, , "Off")
+            try Hotstring(":?C1:" trig, , "Off")
         this.active := Map()
         used := Map()
         for it in this.All {
             if it.off
                 continue
-            try Hotstring(":?:" it.trig, it.fn ? it.fn : GenderReply(it), "On")
+            try Hotstring(":?C1:" it.trig, it.fn ? it.fn : this.SendReply.Bind(this, it), "On")
             used[StrLower(it.trig)] := true
             this.active[it.trig] := true
         }
         for it in this.All {
             if it.off || it.alt = "" || used.Has(StrLower(it.alt))
                 continue
-            try Hotstring(":?:" it.alt, it.fn ? it.fn : GenderReply(it), "On")
+            try Hotstring(":?C1:" it.alt, it.fn ? it.fn : this.SendReply.Bind(this, it), "On")
             used[StrLower(it.alt)] := true
             this.active[it.alt] := true
         }
         HotIf()
+    }
+
+    static SendReply(it, *) {
+        reply := GenderReply(it)
+        pos := 1
+        while found := RegExMatch(reply, "\{[^{}]+\}", &key, pos) {
+            if found > pos
+                SendInput("{Text}" SubStr(reply, pos, found - pos))
+            SendInput(key[0])
+            pos := found + StrLen(key[0])
+        }
+        if pos <= StrLen(reply)
+            SendInput("{Text}" SubStr(reply, pos))
     }
 
     static Changed(it) => (it.cat !== it.o.cat) || (it.trig !== it.o.trig) || ((!it.fn || it.live) && it.txt !== it.o.txt)
@@ -5172,7 +5563,6 @@ RegisterLiveHotstrings() {
     DiscordReplies()
     for t in [".ку", "/re"]
         HSL("Репорты", t, "Приветствую, иду, ожидайте.", Reply_Hello)
-    HSF("Команды", "/sd", "/setdim [дименшен]{Left 3}", (*) => (LayoutRU(), SendInput("/setdim  " Cfg.Dimension "{left 3}")))
     HSF("Команды", "/snow", "погода extrasunny + /togglesnow 0", (*) => Snow())
     for ev in EventDefs()
         RegisterEvent(ev)
@@ -5447,7 +5837,7 @@ class Settings {
     static items := [], chrome := [], cur := "main"
     static defs := [["main", "main", "Главное"], ["set", "set", "Настройки"]
         , ["binds", "keys", "Бинды"], ["ev", "ev", "Ивенты"], ["iss", "iss", "Выдача"], ["cheat", "cheat", "Памятка"]
-        , ["trig", "bolt", "Триггеры"], ["themes", "palette", "Темы"], ["clicker", "play", "Кликер"]]
+        , ["trig", "bolt", "Триггеры"], ["themes", "palette", "Кастомизация"], ["clicker", "play", "Кликер"]]
     static footA := [], footB := []
     static saveBtn := 0, cnt := 0, sideCard := 0
     static mainRep := 0, loginCard := 0, selDay := 0, barRects := []
@@ -5478,6 +5868,9 @@ class Settings {
     static Hide() {
         if !this.g
             return
+        try SetTimer(IconDlg.tm, 0)
+        if IsObject(FontDlg.list)
+            try SetTimer(FontDlg.list.tm, 0)
         Hover.Stop(this.g)
         ToolTip()
         this.g.Hide()
@@ -5485,6 +5878,11 @@ class Settings {
     }
 
     static Go(id, *) {
+        if id != "themes" {
+            try SetTimer(IconDlg.tm, 0)
+            if IsObject(FontDlg.list)
+                try SetTimer(FontDlg.list.tm, 0)
+        }
         this.cur := id
         h := this.g.Hwnd
         DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 0, "Ptr", 0)
@@ -5694,7 +6092,7 @@ class Settings {
         g := this.g
         if !g
             return
-        for t in [this.gridTimer, this.hsTimer, ThemePage.tm, TrgPage.tm] {
+        for t in [this.gridTimer, this.hsTimer, ThemePage.tm, TrgPage.tm, IconDlg.tm, IsObject(FontDlg.list) ? FontDlg.list.tm : 0] {
             if IsObject(t)
                 try SetTimer(t, 0)
         }
@@ -5718,13 +6116,14 @@ class Settings {
             DllCall("user32\GetWindowPlacement", "Ptr", old.Hwnd, "Ptr", wp)
             ox := NumGet(wp, 28, "Int"), oy := NumGet(wp, 32, "Int")
         }
-        for t in [this.gridTimer, this.hsTimer, ThemePage.tm, TrgPage.tm] {
+        for t in [this.gridTimer, this.hsTimer, ThemePage.tm, TrgPage.tm, IconDlg.tm, IsObject(FontDlg.list) ? FontDlg.list.tm : 0] {
             if IsObject(t)
                 try SetTimer(t, 0)
         }
         ToolTip()
         try Hover.Stop(old)
         Hover.RemoveGui(old)
+        PickList.Reg := Map()
         this.items := []
         this.pages := Map()
         this.f := Map()
@@ -5843,11 +6242,17 @@ class Settings {
         this.pg.Push(c1, c2)
 
         this.Cd(394, 130, 270, 148, "МЕНЮ РЕПОРТОВ")
-        this.overlayMoveBtn := UI.Btn(g, 412, 164, 234, 28, "Переместить", () => Overlay.BeginMove(), "o", Th.c.card)
-        this.overlayVisibilityBtn := UI.Btn(g, 412, 200, 234, 28, Overlay.shown ? "Скрыть" : "Показать", () => Overlay.Toggle(), Overlay.shown ? "g" : "p", Th.c.card)
+        this.Cap(412, 164, 112, 28, "Норма в день")
+        this.Edt("goal", 526, 164, 120, 28, Cfg.Goal, true)
+        this.overlayMoveBtn := UI.Btn(g, 412, 200, 112, 28, "Переместить", () => Overlay.BeginMove(), "o", Th.c.card)
+        this.overlayVisibilityBtn := UI.Btn(g, 534, 200, 112, 28, Overlay.shown ? "Скрыть" : "Показать", () => Overlay.Toggle(), Overlay.shown ? "g" : "p", Th.c.card)
         this.pg.Push(this.overlayMoveBtn, this.overlayVisibilityBtn)
-        this.Cap(412, 236, 112, 28, "Норма в день")
-        this.Edt("goal", 526, 236, 120, 28, Cfg.Goal, true)
+        this.Cap(412, 236, 112, 28, "Прозрачность")
+        this.pg.Push(UI.Btn(g, 526, 236, 30, 28, "−", () => Overlay.AdjustOpacity(-5), "o", Th.c.card))
+        UI.Font_(g, "s11 bold", Th.s.txt)
+        this.overlayOpacityText := g.Add("Text", "x560 y236 w52 h28 Center +0x200 Background" Th.s.card, Cfg.OverlayOpacity "%")
+        this.pg.Push(this.overlayOpacityText)
+        this.pg.Push(UI.Btn(g, 616, 236, 30, 28, "+", () => Overlay.AdjustOpacity(5), "o", Th.c.card))
 
         this.Cd(678, 130, 158, 148, "ПРОЧЕЕ")
         this.Cap(696, 160, 124, 20, "Время /settimelocal")
@@ -6011,10 +6416,10 @@ class Settings {
         loop 14 {
             slot := A_Index
             col := Floor((slot - 1) / 7)
-            x := 236 + col * 300
+            x := 236 + col * 310
             y := 166 + Mod(slot - 1, 7) * 43
-            label := this.Lbl(x, y, 130, 28, "")
-            key := UI.KeyField(this.g, x + 142, y, 150, 28, "", Th.c.card, true
+            label := this.Lbl(x, y, 140, 28, "")
+            key := UI.KeyField(this.g, x + 142, y, 140, 28, "", Th.c.card, true
                 , Settings.BindKeyChanged.Bind(Settings, slot))
             this.pg.Push(key)
             this.bindRows.Push({label: label, key: key})
@@ -6923,8 +7328,6 @@ class Settings {
     }
 
     static OnWheel(w) {
-        if IconDlg.g
-            return IconDlg.OnWheel(w)
         if LoginDlg.g
             return LoginDlg.OnWheel(w)
         if BindDlg.g
@@ -6943,8 +7346,13 @@ class Settings {
             return this.LgWheel(w)
         if this.g && this.cur = "trig"
             return TrgPage.OnWheel(w)
-        if this.g && this.cur = "themes"
+        if this.g && this.cur = "themes" {
+            if ThemePage.sub = "icons"
+                return IconDlg.OnWheel(w)
+            if ThemePage.sub = "fonts" && PickList.Wheel(w)
+                return 0
             return ThemePage.OnWheel(w)
+        }
         if this.g && this.cur = "cheat" && this.hsMode = "grid" {
             MouseGetPos(, , , &ctl, 2)
             if ctl != this.gridc.Hwnd
@@ -8741,70 +9149,309 @@ class LoginDlg {
     }
 }
 
+class PickList {
+    static Reg := Map()
+    items := [], sel := 0, hot := 0, hotKind := "", off := 0, rowH := 40, acts := false, empty := ""
+    cv := 0, st := 0, tm := 0, hk := ""
+    onPick := 0, onApply := 0, onEdit := 0, onDel := 0
+
+    static Item(name, sub := "", sub2 := "", chip := "", fam := false, mark := false)
+        => {name: name, sub: sub, sub2: sub2, chip: chip, fam: fam, mark: mark}
+
+    __New(g, x, y, w, h, rowH, acts := false) {
+        this.rowH := rowH
+        this.acts := acts
+        cv := g.Add("Text", Format("x{} y{} w{} h{} +0xE +0x100", x, y, w, h), "")
+        this.cv := cv
+        PickList.Reg[cv.Hwnd] := this
+        cv.OnEvent("Click", (*) => this.Click(false))
+        cv.OnEvent("DoubleClick", (*) => this.Click(true))
+        this.tm := () => this.Tick()
+        Hover.Add(cv, "n", "h", "", "", (hot) => this.HoverOn(hot))
+    }
+
+    static Wheel(w) {
+        MouseGetPos(, , , &ctl, 2)
+        if !PickList.Reg.Has(ctl)
+            return false
+        d := (w >> 16) & 0xFFFF
+        if d >= 0x8000
+            d -= 0x10000
+        list := PickList.Reg[ctl]
+        list.off := Max(0, list.off - d / 120 * 68 * (A_ScreenDPI / 96))
+        list.Draw()
+        return true
+    }
+
+    Draw() {
+        if !this.cv
+            return
+        this.cv.GetPos(, , &pw, &ph)
+        st := {items: this.items, sel: this.sel, hot: this.hot, hotKind: this.hotKind, off: this.off
+            , rowH: this.rowH, acts: this.acts, empty: this.empty}
+        hb := Gfx.PickListBitmap(pw, ph, st)
+        this.off := st.off
+        this.st := st
+        Gfx.SetImage(this.cv, hb)
+    }
+
+    At() {
+        st := this.st
+        if !st
+            return [0, ""]
+        p := UI.CursorIn(this.cv)
+        for i, r in st.rects {
+            if p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= r[2] && p[2] < r[2] + r[4] {
+                kind := ""
+                d := st.dels[i]
+                e := st.edits[i]
+                if d && p[1] >= d[1] && p[1] < d[1] + d[3] && p[2] >= d[2] && p[2] < d[2] + d[4]
+                    kind := "del"
+                else if e && p[1] >= e[1] && p[1] < e[1] + e[3] && p[2] >= e[2] && p[2] < e[2] + e[4]
+                    kind := "edit"
+                return [i, kind]
+            }
+        }
+        return [0, ""]
+    }
+
+    HoverOn(hot) {
+        if hot
+            SetTimer(this.tm, 40)
+        else {
+            SetTimer(this.tm, 0)
+            this.hot := 0
+            this.hotKind := ""
+            this.hk := ""
+            this.Draw()
+        }
+    }
+
+    Tick() {
+        if !this.cv
+            return
+        a := this.At()
+        key := a[1] "|" a[2]
+        if key = this.hk
+            return
+        this.hk := key
+        this.hot := a[1]
+        this.hotKind := a[2]
+        this.Draw()
+    }
+
+    Click(dbl) {
+        a := this.At()
+        i := a[1]
+        if !i
+            return
+        if a[2] = "edit" && this.onEdit {
+            this.onEdit.Call(i)
+            return
+        }
+        if a[2] = "del" && this.onDel {
+            this.onDel.Call(i)
+            return
+        }
+        this.sel := i
+        this.Draw()
+        if dbl && this.onApply
+            this.onApply.Call(i)
+        else if this.onPick
+            this.onPick.Call(i)
+    }
+}
+
+
+class FontDlg {
+    static list := 0, pv := 0, ed := 0, names := [], pvName := "", sLbl := 0
+
+    static Fonts() => ["Bahnschrift", "Segoe UI", "Segoe UI Semibold", "Arial", "Arial Narrow", "Tahoma", "Verdana", "Calibri", "Candara"
+        , "Corbel", "Trebuchet MS", "Century Gothic", "Franklin Gothic Medium", "Lucida Sans Unicode", "Microsoft Sans Serif"
+        , "Consolas", "Cascadia Code", "Cascadia Mono", "Georgia", "Cambria", "Constantia", "Palatino Linotype", "Times New Roman"
+        , "Courier New", "Roboto", "Inter", "Montserrat", "Open Sans", "Nunito", "Ubuntu", "Comic Sans MS"]
+
+    static Build() {
+        S := Settings
+        g := S.g
+        names := []
+        for n in this.Fonts() {
+            if Gfx.HasFont(n)
+                names.Push(n)
+        }
+        cur := UI.Font
+        sel := 0
+        for i, n in names {
+            if n = cur
+                sel := i
+        }
+        if !sel {
+            names.InsertAt(1, cur)
+            sel := 1
+        }
+        this.names := names
+        items := []
+        for n in names
+            items.Push(PickList.Item(n, "", "", "", true, n = cur))
+        pl := PickList(g, 220, 130, 300, 412, 42)
+        pl.items := items
+        pl.sel := sel
+        pl.onPick := (i) => FontDlg.Pick(i)
+        pl.onApply := (i) => FontDlg.Apply()
+        this.list := pl
+        S.pg.Push(pl.cv)
+        this.pvName := names[sel]
+        pv := g.Add("Text", "x536 y130 w300 h262 +0xE", "")
+        this.pv := pv
+        S.pg.Push(pv)
+        S.Lbl(536, 402, 112, 30, "Размер текста", Th.s.dim, "s10 norm", Th.s.bg)
+        S.pg.Push(UI.Btn(g, 652, 401, 32, 32, "−", () => FontDlg.Scale(-5), "g", Th.c.bg))
+        this.sLbl := S.Lbl(688, 402, 56, 30, "", Th.s.hi, "s10 bold", Th.s.bg)
+        S.pg.Push(UI.Btn(g, 748, 401, 32, 32, "+", () => FontDlg.Scale(5), "g", Th.c.bg))
+        Gfx.Init()
+        this.sLbl.Text := Round(Gfx.us * 100) "%"
+        S.Lbl(536, 442, 300, 18, "Или впиши название шрифта", Th.s.dim, "s10 norm", Th.s.bg)
+        e := UI.Input(g, 536, 464, 300, 34, "", "", false, Th.c.bg)
+        SendMessage(0x1501, 1, StrPtr("например: Comic Sans MS"), e.edit)
+        e.edit.OnEvent("Change", (*) => FontDlg.TypeChange())
+        this.ed := e.edit
+        S.pg.Push(e.frame, e.edit)
+        S.pg.Push(UI.Btn(g, 536, 504, 150, 38, "Применить", () => FontDlg.Apply(), "p", Th.c.bg))
+        S.pg.Push(UI.Btn(g, 694, 504, 142, 38, "По умолчанию", () => FontDlg.Reset(), "g", Th.c.bg))
+        this.DrawPv()
+        pl.Draw()
+    }
+
+    static DrawPv() {
+        if !this.pv
+            return
+        this.pv.GetPos(, , &pw, &ph)
+        Gfx.SetImage(this.pv, Gfx.FontPreviewBitmap(pw, ph, {name: this.pvName}))
+    }
+
+    static Pick(i) {
+        this.pvName := this.list.items[i].name
+        this.ed.Value := ""
+        this.DrawPv()
+    }
+
+    static TypeChange() {
+        t := Trim(this.ed.Value)
+        if t != "" && Gfx.HasFont(t) {
+            this.pvName := t
+            this.DrawPv()
+        }
+    }
+
+    static Apply() {
+        name := Trim(this.ed.Value)
+        if name = ""
+            name := this.list.items[Max(1, this.list.sel)].name
+        if !Gfx.HasFont(name) {
+            Toast("Шрифт «" name "» не найден в системе")
+            return
+        }
+        this.Use(name)
+    }
+
+    static Reset() {
+        this.Use("")
+    }
+
+    static Scale(d) {
+        Gfx.Init()
+        cur := Round(Gfx.us * 100)
+        p := Max(85, Min(120, cur + d))
+        if p = cur
+            return
+        try IniWrite(p, INI_FILE, "App", "TextScale")
+        Gfx.us := p / 100
+        dd := Th.Find(Th.id)
+        if dd
+            SetTimer(() => Th.Activate(dd, "Размер текста: " p "%"), -1)
+    }
+
+    static Use(name) {
+        try DirCreate(DATA_DIR)
+        if name = "" {
+            try IniDelete(INI_FILE, "App", "Font")
+            name := PickFont()
+        } else
+            try IniWrite(name, INI_FILE, "App", "Font")
+        UI.Font := name
+        Gfx.SetFamily(name)
+        d := Th.Find(Th.id)
+        if d
+            SetTimer(() => Th.Activate(d, "Шрифт «" name "» применён. Быстрое меню обновится после перезапуска"), -1)
+    }
+}
+
+class LookDlg {
+    static Build() {
+        S := Settings
+        S.pg.Push(UI.Btn(S.g, 712, 526, 124, 32, "Сбросить вид", () => LookDlg.ResetAll(), "g", Th.c.bg))
+    }
+
+    static ResetAll() {
+        try IniDelete(INI_FILE, "App", "Font")
+        try IniDelete(INI_FILE, "SideIcons")
+        try IniDelete(INI_FILE, "App", "TextScale")
+        UI.Font := PickFont()
+        Gfx.SetFamily(UI.Font)
+        Gfx.us := 1
+        d := Th.Find("graphite")
+        if d
+            SetTimer(() => Th.Activate(d, "Оформление сброшено"), -1)
+    }
+}
+
 class IconDlg {
-    static g := 0, cv := 0, st := 0, tm := 0, sel := 1, hotItem := 0, hotCell := 0, hotKey := "", items := [], cur := Map()
-    static itemOff := 0, iconOff := 0
+    static cv := 0, st := 0, tm := 0, sel := 1, hotItem := 0, hotCell := 0, hotKey := "", items := [], cur := Map()
+    static delBtn := 0, itemOff := 0, iconOff := 0
 
     static Load() {
         this.items := []
         for d in Settings.defs
             this.items.Push([d[1], d[2], d[3]])
-        this.items.Push(["clothes", "clothes", "Одежда гос"])
+        this.items.Push(["clothes", "clothes", "Одежда"])
         this.cur := Map()
         for it in this.items
             this.cur[it[1]] := SideIcon(it[1], it[2])
     }
 
-    static Open() {
-        this.Close(false)
+    static Build() {
         S := Settings
+        g := S.g
         this.Load()
         this.sel := 1
+        this.itemOff := 0, this.iconOff := 0
         this.hotItem := 0
         this.hotCell := 0
         this.hotKey := ""
-        this.itemOff := 0
-        this.iconOff := 0
-        g := Gui("-Caption +Border +Owner" S.g.Hwnd)
-        g.BackColor := Th.s.card
-        g.MarginX := 0, g.MarginY := 0
-        W := 560
-        H := 508
-        this.g := g
-        UI.Label(g, 24, 18, 360, 34, "Значки меню", Th.s.hi, "s14 bold", Th.s.card)
-        UI.Label(g, 24, 46, 480, 18, "Выбери пункт слева и значок справа", Th.s.dim, "s10 norm", Th.s.card)
-        UI.Btn(g, W - 52, 20, 28, 28, "", () => IconDlg.Close(), "ghost", Th.c.card, "close")
-        cv := g.Add("Text", "x24 y80 w512 h340 +0xE +0x100", "")
+        cv := g.Add("Text", "x220 y130 w616 h372 +0xE +0x100", "")
         cv.OnEvent("Click", (*) => IconDlg.Click())
         cv.OnEvent("DoubleClick", (*) => IconDlg.Click())
         this.tm := () => IconDlg.Tick()
         Hover.Add(cv, "n", "h", "", "", (hot) => IconDlg.CvHover(hot))
         this.cv := cv
-        UI.Btn(g, 24, 448, 130, 40, "Сбросить", () => IconDlg.Reset(), "g", Th.c.card)
-        UI.Btn(g, W - 24 - 130, 448, 130, 40, "Готово", () => IconDlg.Close(), "p", Th.c.card)
+        S.pg.Push(cv)
+        S.pg.Push(UI.Btn(g, 220, 514, 120, 36, "Сбросить", () => IconDlg.Reset(), "g", Th.c.bg))
+        this.delBtn := UI.Btn(g, 350, 514, 170, 36, "Удалить значок", () => IconDlg.DeleteCustom(), "g", Th.c.bg, "trash")
+        S.pg.Push(this.delBtn)
         this.Draw()
-        UI.ApplyZ(g)
-        UI.Frame(g)
-        g.OnEvent("Escape", (*) => IconDlg.Close())
-        g.OnEvent("Close", (*) => IconDlg.Close())
-        Hover.Start(g)
-        S.g.GetPos(&sx, &sy, &sw, &sh)
-        sc := A_ScreenDPI / 96
-        S.g.Opt("+Disabled")
-        g.Show(Format("w{} h{} x{} y{}", W, H, sx + Round((sw - W * sc) / 2), sy + Round((sh - H * sc) / 2)))
     }
 
     static Draw() {
-        if !this.g
+        if !this.cv
             return
         this.cv.GetPos(, , &pw, &ph)
-        st := {items: this.items, cur: this.cur, sel: this.sel, names: SideIconList(), hotItem: this.hotItem, hotCell: this.hotCell
+        st := {items: this.items, cur: this.cur, sel: this.sel, names: IconNames(), hotItem: this.hotItem, hotCell: this.hotCell
             , itemOff: this.itemOff, iconOff: this.iconOff}
         hb := Gfx.IconPickBitmap(pw, ph, st)
-        this.itemOff := st.itemOff
-        this.iconOff := st.iconOff
+        this.itemOff := st.itemOff, this.iconOff := st.iconOff
         this.st := st
         Gfx.SetImage(this.cv, hb)
+        try this.delBtn.Visible := (ThemePage.sub = "icons") && CustomIcons().Has(this.cur[this.items[this.sel][1]])
     }
 
     static At() {
@@ -8822,6 +9469,9 @@ class IconDlg {
             if p[1] >= r[2] && p[1] < Min(pw, r[2] + r[4]) && p[2] >= Max(28 * s, r[3]) && p[2] < Min(ph, r[3] + r[5])
                 return [0, r[1]]
         }
+        r := st.addR
+        if r && p[1] >= r[1] && p[1] < r[1] + r[3] && p[2] >= Max(28 * s, r[2]) && p[2] < Min(ph, r[2] + r[4])
+            return [0, -1]
         return [0, 0]
     }
 
@@ -8857,7 +9507,7 @@ class IconDlg {
     }
 
     static Tick() {
-        if !this.g
+        if !this.cv
             return
         a := this.At()
         key := a[1] "|" a[2]
@@ -8876,8 +9526,50 @@ class IconDlg {
             this.Draw()
             return
         }
+        if a[2] = -1 {
+            this.AddCustom()
+            return
+        }
         if a[2]
             this.SetIcon(this.st.names[a[2]])
+    }
+
+    static AddCustom() {
+        if CustomIcons().Count >= 16 {
+            Toast("Можно добавить не больше 16 своих значков - удали ненужные")
+            return
+        }
+        Settings.g.Opt("+OwnDialogs")
+        f := FileSelect(3, , "Выбери картинку для значка", "Изображения (*.png; *.jpg; *.jpeg; *.bmp; *.gif; *.ico)")
+        if f = ""
+            return
+        ask := (*) => MsgBox("Перекрасить значок под цвет темы?`n`nДа - одноцветный силуэт, как у встроенных значков.`nНет - оставить исходные цвета картинки."
+            , "Свой значок", "YesNo Icon?") = "Yes"
+        id := Gfx.IconImport(f, ask)
+        if id = "" {
+            Toast("Не удалось загрузить картинку")
+            return
+        }
+        this.SetIcon(id)
+        Toast("Свой значок добавлен")
+    }
+
+    static DeleteCustom() {
+        id := this.cur[this.items[this.sel][1]]
+        if !CustomIcons().Has(id)
+            return
+        Gfx.CustomFree(id)
+        try FileDelete(CustomIconPath(id))
+        try IniDelete(INI_FILE, "CustomIcons", id)
+        CustomIcons(true)
+        for it in this.items {
+            if this.cur[it[1]] = id {
+                this.cur[it[1]] := it[2]
+                try IniDelete(INI_FILE, "SideIcons", it[1])
+                this.Apply(it[1], it[2])
+            }
+        }
+        this.Draw()
     }
 
     static SetIcon(name) {
@@ -8911,56 +9603,65 @@ class IconDlg {
         }
         this.Draw()
     }
-
-    static Close(refocus := true) {
-        if !this.g
-            return
-        g := this.g
-        this.g := 0
-        try SetTimer(this.tm, 0)
-        Hover.Stop(g)
-        Hover.RemoveGui(g)
-        UI.Forget(g)
-        try Settings.g.Opt("-Disabled")
-        try g.Destroy()
-        if refocus
-            try WinActivate("ahk_id " Settings.g.Hwnd)
-    }
 }
 
 class ThemePage {
     static cv := 0, chips := 0, tm := 0, filt := "all", off := 0, hot := 0, hotDel := 0, hotEdit := 0, hotFav := 0, sel := 0
-    static st := 0, list := [], chipList := [], chipRects := [], hotKey := ""
+    static st := 0, list := [], chipList := [], chipRects := [], hotKey := "", sub := "themes", subs := Map(), tabs := [], tabIds := []
 
     static Build() {
         S := Settings
         g := S.g
         S.pg := []
-        S.PageHead("Темы", "Выбери оформление приложения", 280)
-        bIco := UI.Btn(g, 516, 62, 104, 32, "Значки", () => IconDlg.Open(), "io", Th.c.bg, "list")
-        bImp := UI.Btn(g, 628, 62, 104, 32, "Импорт", () => ThemePage.ImportTheme(), "io", Th.c.bg, "download")
-        bNew := UI.Btn(g, 740, 62, 96, 32, "Своя", () => ThemeDlg.Open(), "p", Th.c.bg, "plus")
-        S.pg.Push(bImp, bNew, bIco)
+        S.PageHead("Кастомизация", "Темы, значки, шрифты и оформление", 190)
+        this.tabIds := ["themes", "icons", "fonts"]
+        this.tabs := []
+        for i, nm in ["Темы", "Значки", "Шрифты"] {
+            id := this.tabIds[i]
+            t := UI.Btn(g, 536 + (i - 1) * 102, 62, 96, 32, nm, ThemePage.OpenTab.Bind(ThemePage, id), (id = this.sub) ? "p" : "io", Th.c.bg)
+            this.tabs.Push(t)
+            S.pg.Push(t)
+        }
+        hints := g.Add("Text", Format("x{} y{} w{} h{} +0xE", S.SIDE, S.H - S.STRIP + 1, S.W - S.SIDE, S.STRIP - 1), "")
+        hints.GetPos(, , &hw, &hh)
+        Gfx.SetImage(hints, Gfx.HintsBitmap(hw, hh, "применить"))
+        S.pg.Push(hints)
+        common := S.pg
 
-        ch := g.Add("Text", "x220 y128 w616 h28 +0xE +0x100", "")
+        S.pg := []
+        ch := g.Add("Text", "x220 y128 w420 h28 +0xE +0x100", "")
         ch.OnEvent("Click", (*) => ThemePage.ChipClick())
         ch.OnEvent("DoubleClick", (*) => ThemePage.ChipClick())
         this.chips := ch
         S.pg.Push(ch)
-
-        cv := g.Add("Text", "x220 y168 w616 h390 +0xE +0x100", "")
+        S.pg.Push(UI.Btn(g, 664, 126, 82, 32, "Импорт", () => ThemePage.ImportTheme(), "io", Th.c.bg))
+        S.pg.Push(UI.Btn(g, 754, 126, 82, 32, "Своя", () => ThemeDlg.Open(), "p", Th.c.bg))
+        cv := g.Add("Text", "x220 y168 w616 h350 +0xE +0x100", "")
         cv.OnEvent("Click", (*) => ThemePage.CvClick())
         cv.OnEvent("DoubleClick", (*) => ThemePage.CvClick())
         this.tm := () => ThemePage.Tick()
         Hover.Add(cv, "n", "h", "", "", (hot) => ThemePage.CvHover(hot))
         this.cv := cv
         S.pg.Push(cv)
+        LookDlg.Build()
+        this.subs := Map()
+        this.subs["themes"] := S.pg
 
-        hints := g.Add("Text", Format("x{} y{} w{} h{} +0xE", S.SIDE, S.H - S.STRIP + 1, S.W - S.SIDE, S.STRIP - 1), "")
-        hints.GetPos(, , &hw, &hh)
-        Gfx.SetImage(hints, Gfx.HintsBitmap(hw, hh, "применить"))
-        S.pg.Push(hints)
-        S.pages["themes"] := S.pg
+        S.pg := []
+        IconDlg.Build()
+        this.subs["icons"] := S.pg
+        S.pg := []
+        FontDlg.Build()
+        this.subs["fonts"] := S.pg
+
+        all := []
+        for c in common
+            all.Push(c)
+        for id, arr in this.subs {
+            for c in arr
+                all.Push(c)
+        }
+        S.pages["themes"] := all
 
         HotIf(HotCond("thKeys", (*) => ThemePage.KeysOK()))
         Hotkey("Up", (*) => ThemePage.Move(-3), "On")
@@ -8973,9 +9674,45 @@ class ThemePage {
         Hotkey("+Tab", (*) => ThemePage.CycleChip(-1), "On")
         HotIf()
         this.Refresh()
+        this.ApplySub(true)
     }
 
-    static KeysOK() => Settings.g && Settings.cur = "themes" && WinActive("ahk_id " Settings.g.Hwnd)
+    static OpenTab(id, *) {
+        if id = this.sub
+            return
+        this.sub := id
+        h := Settings.g.Hwnd
+        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 0, "Ptr", 0)
+        this.ApplySub()
+        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
+        DllCall("RedrawWindow", "Ptr", h, "Ptr", 0, "Ptr", 0, "UInt", 0x185)
+    }
+
+    static ApplySub(quiet := false) {
+        if !this.HasProp("subs") || !this.subs.Count
+            return
+        for id, arr in this.subs {
+            for c in arr
+                c.Visible := (id = this.sub)
+        }
+        for i, nm in ["Темы", "Значки", "Шрифты"]
+            UI.BtnSet(this.tabs[i], nm, "", (this.tabIds[i] = this.sub) ? "p" : "io")
+        if this.sub = "fonts" {
+            FontDlg.list.Draw()
+            FontDlg.DrawPv()
+        } else
+            try SetTimer(FontDlg.list.tm, 0)
+        try SetTimer(IconDlg.tm, 0)
+        if this.sub = "icons" {
+            IconDlg.Load()
+            IconDlg.Draw()
+        } else
+            try IconDlg.delBtn.Visible := false
+        if this.sub = "themes" && !quiet
+            this.Refresh()
+    }
+
+    static KeysOK() => Settings.g && Settings.cur = "themes" && ThemePage.sub = "themes" && WinActive("ahk_id " Settings.g.Hwnd)
 
     static Refresh() {
         if !this.cv
@@ -9180,6 +9917,7 @@ class ThemePage {
         if !this.cv
             return
         this.Refresh()
+        this.ApplySub(true)
     }
 
     static ImportTheme() {
@@ -10447,7 +11185,6 @@ HS("Репорты", ".бенз", "Администрация не заправ�
 HS("Репорты", ".вод", "Администрация не извлекает автомобили из воды, а лишь удаляет их, чтобы вы могли заспавнить новый. Вам нужно добраться до автосервиса, аренды транспортных средств или вызвать такси.")
 HS("Репорты", ".вода", "Ваш транспорт был удален. Вы можете забрать его в автосервисе/гараже, к которому вам нужно добраться самостоятельно.")
 HS("Репорты", ".воп", "Вопроса более от вас не увидел, закрываю репорт.")
-HS("Репорты", ".дин", "В будущем, пожалуйста, указывайте по возможности сразу динамический ID (слева от статика в [id]) вместо статического.")
 HS("Репорты", ".донат", "Для вопросов по донату, пожалуйста, обратитесь по почте: help@majestic-rp.ru.")
 HS("Репорты", ".др", "Нажмите `"Помощь другого Администратора`". Либо напишите ему в Дискорд.")
 HS("Репорты", ".хил", "К сожалению, администрация не поднимает и не лечит игроков, воспользуйтесь услугами ЕМС.")
@@ -10500,7 +11237,6 @@ HS("Репорты", ".рп", "Извините, но это РП процесс
 HS("Репорты", ".сид", "Укажите static ID нарушителя.")
 HS("Репорты", ".слежка", "Администрация не может следить полностью за всем РП процессом, в случае нарушений от игроков - напишите репорт.")
 HS("Репорты", ".спам", "Использование кнопки `"Проблема актуальна`" не ускорит ответ.")
-HS("Репорты", ".спам2", "Если Вы продолжите использовать кнопку `"Проблема актуальна`" не по назначению, я буду вынужден выдать наказание за помеху в работе администратора.")
 HS("Репорты", ".тгчит", "Вы можете оставить жалобу на подозреваемого игрока в Telegram-боте @CheatHuntersBot, и его проверят.")
 HS("Репорты", ".тех", "Если возникли технические проблемы, оформите Тикет в личном кабинете Majestic ID")
 HS("Репорты", ".техдс", "Напишите в технический раздел официального дискорд-сервера в канале `"Помощь по игре`" - `"тех-поддержка`". Ссылка на канал: https://discord.com/channels/530693013622489088/696711470783922247")
