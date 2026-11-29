@@ -4,7 +4,7 @@
 #UseHook
 
 SetWorkingDir(A_ScriptDir)
-APP_VERSION := "1.1.6"
+APP_VERSION := "1.1.7"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -151,6 +151,12 @@ class Updater {
         return false
     }
 
+    static TagFromReleaseUrl(url) {
+        if !RegExMatch(url, "^https://github\.com/StickyEwoks/AdminBinder/releases/tag/(v\d+\.\d+\.\d+)$", &m)
+            throw Error("Не удалось определить версию последнего релиза")
+        return m[1]
+    }
+
     static Check() {
         global APP_VERSION
         if A_IsCompiled {
@@ -165,18 +171,27 @@ class Updater {
             req.SetRequestHeader("User-Agent", "MJBinder")
             req.SetRequestHeader("Accept", "application/vnd.github+json")
             req.Send()
-            if req.Status != 200
-                throw Error("GitHub вернул код " req.Status)
-            release := Json.Parse(req.ResponseText)
-            tag := release.Get("tag_name", "")
+            if req.Status = 200 {
+                release := Json.Parse(req.ResponseText)
+                tag := release.Get("tag_name", "")
+                url := ""
+                for asset in release.Get("assets", []) {
+                    if asset.Get("name", "") = "MJBinder.ahk"
+                        url := asset.Get("browser_download_url", "")
+                }
+            } else {
+                apiStatus := req.Status
+                req.Open("GET", "https://github.com/StickyEwoks/AdminBinder/releases/latest", false)
+                req.SetRequestHeader("User-Agent", "MJBinder")
+                req.Send()
+                if req.Status != 200
+                    throw Error("GitHub API вернул код " apiStatus ", страница релиза — " req.Status)
+                tag := this.TagFromReleaseUrl(req.Option(1))
+                url := "https://github.com/StickyEwoks/AdminBinder/releases/download/" tag "/MJBinder.ahk"
+            }
             if !this.IsNewer(tag) {
                 MsgBox("У вас последняя версия: v" APP_VERSION, "Обновление")
                 return
-            }
-            url := ""
-            for asset in release.Get("assets", []) {
-                if asset.Get("name", "") = "MJBinder.ahk"
-                    url := asset.Get("browser_download_url", "")
             }
             expected := "https://github.com/StickyEwoks/AdminBinder/releases/download/" tag "/MJBinder.ahk"
             if url != expected
