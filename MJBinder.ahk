@@ -4,7 +4,7 @@
 #UseHook
 
 SetWorkingDir(A_ScriptDir)
-APP_VERSION := "1.2.1"
+APP_VERSION := "1.2.3"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -823,6 +823,7 @@ class Cfg {
     static IssueDelay := 3000
     static ClickerEnabled := false, ClickerKey := "XButton1", ClickerInterval := 100, ClickerMode := "hold"
     static Day := 0, Week := 0, Goal := 20
+    static Goals := [20, 20, 20, 20, 20, 20, 20]
     static Days := [0, 0, 0, 0, 0, 0, 0]
     static CurDate := "", CurWeek := ""
     static Favs := Map()
@@ -912,6 +913,8 @@ class Cfg {
         this.ClickerInterval := Max(10, Min(10000, ReadInt("Clicker", "Interval", 100)))
         this.ClickerMode := IniRead(INI_FILE, "Clicker", "Mode", "hold") = "toggle" ? "toggle" : "hold"
         this.Goal := Max(1, ReadInt("ANS", "Goal", 20))
+        loop 7
+            this.Goals[A_Index] := Max(0, ReadInt("ANS", "GoalWD" A_Index, this.Goal))
         this.LoadFavs()
         this.LoadRecent()
         this.LoadCounter()
@@ -950,6 +953,13 @@ class Cfg {
     }
 
     static WD() => (A_WDay = 1) ? 7 : A_WDay - 1
+    static TodayGoal() => this.Goals[this.WD()]
+    static WeekGoal() {
+        total := 0
+        for goal in this.Goals
+            total += goal
+        return total
+    }
 
     static LoadCounter() {
         now := A_Now
@@ -969,6 +979,9 @@ class Cfg {
         this.Day := Max(0, this.Day)
         if this.Day > 0 || this.Days[wd] > 0
             this.Days[wd] := this.Day
+        this.Week := 0
+        for count in this.Days
+            this.Week += count
         this.CurDate := today
         this.CurWeek := week
         this.SaveCounter()
@@ -1005,8 +1018,10 @@ class Cfg {
         IniWrite(this.Day, INI_FILE, "ANS", "DayANS")
         IniWrite(this.Week, INI_FILE, "ANS", "WeekANS")
         IniWrite(this.Goal, INI_FILE, "ANS", "Goal")
-        loop 7
+        loop 7 {
             IniWrite(this.Days[A_Index], INI_FILE, "ANS", "WD" A_Index)
+            IniWrite(this.Goals[A_Index], INI_FILE, "ANS", "GoalWD" A_Index)
+        }
     }
 
     static LoadCommands() {
@@ -2706,7 +2721,7 @@ class Gfx {
         this.StrokeRR(cx.gr, 0.5, 0.5, cx.w - 1, cx.h - 1, r * s, Th.c.line, 1)
     }
 
-    static CardBitmap(w, h, title, right) => this.Render(w, h, (cx) => Gfx.DrawCard(cx, title, right))
+    static CardBitmap(w, h, title, right, bg := Th.c.bg) => this.Render(w, h, (cx) => Gfx.DrawCard(cx, title, right), bg)
 
     static DialogBadgeBitmap(w, h, icon) => this.Render(w, h, (cx) => Gfx.DrawDialogBadge(cx, icon), Th.c.card)
 
@@ -2847,9 +2862,9 @@ class Gfx {
         this.Cap(cx, 57 * s, 84 * s, kw, 22 * s, kt, fb)
     }
 
-    static MainRepBitmap(w, h, day, goal, week, days, today, sel, st) => this.Render(w, h, (cx) => Gfx.DrawMainRep(cx, day, goal, week, days, today, sel, st))
+    static MainRepBitmap(w, h, day, goal, week, weekGoal, days, today, sel, st) => this.Render(w, h, (cx) => Gfx.DrawMainRep(cx, day, goal, week, weekGoal, days, today, sel, st))
 
-    static DrawMainRep(cx, day, goal, week, days, today, sel, st) {
+    static DrawMainRep(cx, day, goal, week, weekGoal, days, today, sel, st) {
         s := cx.s
         gr := cx.gr
         this.CardBase(cx)
@@ -2867,7 +2882,9 @@ class Gfx {
         this.TextAtY(gr, this.F(cx, 12, true), "РЕПОРТЫ СЕГОДНЯ", tx, 30 * s, 20 * s, Th.c.accL)
         left := Max(0, goal - day)
         fb := this.F(cx, 20, true)
-        if left > 0 {
+        if goal = 0 {
+            this.TextAtY(gr, fb, "Без нормы", tx, 62 * s, 28 * s, Th.c.txt)
+        } else if left > 0 {
             this.TextAtY(gr, fb, "Осталось " left, tx, 50 * s, 28 * s, Th.c.txt)
             this.TextAtY(gr, fb, "до нормы", tx, 74 * s, 28 * s, Th.c.txt)
         } else {
@@ -2877,7 +2894,11 @@ class Gfx {
         this.Rect(gr, 356 * s, 24 * s, 1 * s, cx.h - 48 * s, Th.c.line)
         sx := 378 * s
         this.TextAtY(gr, this.F(cx, 13), "За неделю", sx, 28 * s, 24 * s, Th.c.dim)
-        this.TextRY(gr, this.F(cx, 24, true), String(week), cx.w - 24 * s, 24 * s, 32 * s, Th.c.txt)
+        progress := week " / " weekGoal
+        progressFont := this.F(cx, 24, true)
+        if this.TextSize(gr, progressFont, progress)[1] > 140 * s
+            progressFont := this.F(cx, 18, true)
+        this.TextRY(gr, progressFont, progress, cx.w - 24 * s, 24 * s, 32 * s, Th.c.txt)
         maxV := 10
         for v in days
             maxV := Max(maxV, v)
@@ -3182,7 +3203,8 @@ class Gfx {
             this.FillRR(gr, bx, 27 * s, bw, 22 * s, 11 * s, (col & 0xFFFFFF) | 0x26000000)
             this.TextIn(gr, fb, lab, bx, 27 * s, bw, 22 * s, col)
         }
-        this.TextAtY(gr, this.F(cx, 11, true), "ПОЛНЫЙ ТЕКСТ", pad, 68 * s, 22 * s, Th.c.dim2)
+        this.Icon(gr, "play", pad, 72 * s, 14 * s, it.sendNow ? 0xFF34D399 : Th.c.dim2, Th.c.card, 1.5)
+        this.TextAtY(gr, this.F(cx, 11, true), "ПОЛНЫЙ ТЕКСТ", pad + 22 * s, 68 * s, 22 * s, Th.c.dim2)
         by := 92 * s, bh := cx.h - by - 52 * s
         this.FillRR(gr, pad, by, cx.w - 2 * pad, bh, 10 * s, Th.c.field)
         this.StrokeRR(gr, pad + 0.5, by + 0.5, cx.w - 2 * pad - 1, bh - 1, 10 * s, Th.c.line2, 1)
@@ -3355,7 +3377,7 @@ class Gfx {
             else
                 this.StrokeRR(gr, x + 0.5, y + 0.5, cw - 1, ch - 1, 14 * s, hot ? Th.c.line2 : Th.c.line, 1)
             fb := this.F(cx, 13, true)
-            lab := this.Fit(gr, fb, it.trig, cw - 84 * s)
+            lab := this.Fit(gr, fb, it.trig, cw - 110 * s)
             lw := this.TextSize(gr, fb, lab)[1] + 22 * s
             this.FillRR(gr, x + 14 * s, y + 12 * s, lw, 26 * s, 8 * s, hot ? Th.c.card : Th.c.field)
             this.TextIn(gr, fb, lab, x + 14 * s, y + 12 * s, lw, 26 * s, Th.c.hi)
@@ -3365,6 +3387,7 @@ class Gfx {
                 this.TextAtY(gr, this.F(cx, 10, true), tag, x + 14 * s + lw + 8 * s, y + 12 * s, 26 * s, tc)
             }
             sr := st.stars[i]
+            this.Icon(gr, "play", sr[1] - 25 * s, sr[2] + 8 * s, 14 * s, it.sendNow ? 0xFF34D399 : Th.c.dim2, Th.c.card, 1.5)
             if st.favs.Has(it.cat "|" it.trig)
                 this.Star(gr, sr[1] + 15 * s, sr[2] + 15 * s, 7.5 * s, 0xFFFACC15, true)
             else
@@ -5412,9 +5435,9 @@ class TrgStore {
                 continue
             p := StrSplit(line, "`t")
             if p[1] = "C" && p.Length >= 4
-                this.Customs.Push({cat: this.Unesc(p[2]), trig: this.Unesc(p[3]), txt: this.Unesc(p[4]), female: p.Length >= 5 ? this.Unesc(p[5]) : ""})
+                this.Customs.Push({cat: this.Unesc(p[2]), trig: this.Unesc(p[3]), txt: this.Unesc(p[4]), female: p.Length >= 5 ? this.Unesc(p[5]) : "", sendNow: p.Length >= 6 ? (p[6] = "1") : -1})
             else if p[1] = "M" && p.Length >= 7
-                this.Mods[this.Unesc(p[2]) "|" this.Unesc(p[3])] := {cat: this.Unesc(p[4]), trig: this.Unesc(p[5]), txt: this.Unesc(p[6]), off: (p[7] = "1"), female: p.Length >= 8 ? this.Unesc(p[8]) : ""}
+                this.Mods[this.Unesc(p[2]) "|" this.Unesc(p[3])] := {cat: this.Unesc(p[4]), trig: this.Unesc(p[5]), txt: this.Unesc(p[6]), off: (p[7] = "1"), female: p.Length >= 8 ? this.Unesc(p[8]) : "", sendNow: p.Length >= 9 ? (p[9] = "1") : -1}
         }
     }
 
@@ -5424,11 +5447,11 @@ class TrgStore {
         out := ""
         for it in this.All {
             if it.custom
-                out .= Format("C`t{}`t{}`t{}`t{}`n", this.Esc(it.cat), this.Esc(it.trig), this.Esc(it.txt), this.Esc(it.female))
-            else if it.edited || it.off || it.female != "" {
+                out .= Format("C`t{}`t{}`t{}`t{}`t{}`n", this.Esc(it.cat), this.Esc(it.trig), this.Esc(it.txt), this.Esc(it.female), it.sendNow ? "1" : "0")
+            else if it.edited || it.off || it.female != "" || it.sendNow != it.o.sendNow {
                 flag := it.off ? "1" : "0"
-                out .= Format("M`t{}`t{}`t{}`t{}`t{}`t{}`t{}`n", this.Esc(it.o.cat), this.Esc(it.o.trig)
-                    , this.Esc(it.cat), this.Esc(it.trig), this.Esc((it.fn && !it.live) ? "" : it.txt), flag, this.Esc(it.female))
+                out .= Format("M`t{}`t{}`t{}`t{}`t{}`t{}`t{}`t{}`n", this.Esc(it.o.cat), this.Esc(it.o.trig)
+                    , this.Esc(it.cat), this.Esc(it.trig), this.Esc((it.fn && !it.live) ? "" : it.txt), flag, this.Esc(it.female), it.sendNow ? "1" : "0")
             }
         }
         try {
@@ -5482,18 +5505,30 @@ class TrgStore {
         }
         if pos <= StrLen(reply)
             SendInput("{Text}" SubStr(reply, pos))
+        if it.sendNow
+            SendInput("{Enter}")
     }
 
-    static Changed(it) => (it.cat !== it.o.cat) || (it.trig !== it.o.trig) || ((!it.fn || it.live) && it.txt !== it.o.txt)
+    static TakeEnter(&txt) {
+        if !RegExMatch(txt, "i)\{enter\}$")
+            return false
+        txt := SubStr(txt, 1, -7)
+        return true
+    }
+
+    static Changed(it) => (it.cat !== it.o.cat) || (it.trig !== it.o.trig) || ((!it.fn || it.live) && it.txt !== it.o.txt) || it.sendNow != it.o.sendNow
 
     static Make(cat, trig, txt, fn, custom) {
         this.n += 1
+        sendNow := this.TakeEnter(&txt)
         return {cat: cat, trig: trig, alt: ConvLayout(trig), txt: txt, female: "", fn: fn, custom: custom, edited: false, off: false, live: false
-            , idx: 0, uid: this.n, o: {cat: cat, trig: trig, txt: txt}}
+            , sendNow: sendNow, idx: 0, uid: this.n, o: {cat: cat, trig: trig, txt: txt, sendNow: sendNow}}
     }
 
-    static AddBuilt(cat, trig, txt, fn := 0, live := false) {
+    static AddBuilt(cat, trig, txt, fn := 0, live := false, sendNow := -1) {
         it := this.Make(cat, trig, txt, fn, false)
+        if sendNow != -1
+            it.sendNow := it.o.sendNow := sendNow
         it.live := live
         k := cat "|" trig
         if this.Mods.Has(k) {
@@ -5505,6 +5540,10 @@ class TrgStore {
                 it.off := m.off
                 if (!fn || live) && m.txt != ""
                     it.txt := m.txt
+                loadedText := it.txt
+                legacyEnter := this.TakeEnter(&loadedText)
+                it.txt := loadedText
+                it.sendNow := m.sendNow = -1 ? (legacyEnter || it.o.sendNow) : m.sendNow
                 it.female := m.female
                 it.edited := this.Changed(it)
             }
@@ -5517,8 +5556,10 @@ class TrgStore {
         return it
     }
 
-    static NewCustom(cat, trig, txt, female := "") {
+    static NewCustom(cat, trig, txt, female := "", sendNow := -1) {
         it := this.Make(cat, trig, txt, 0, true)
+        if sendNow != -1
+            it.sendNow := sendNow
         it.female := female
         this.All.Push(it)
         HS_LIST.Push(it)
@@ -5529,7 +5570,7 @@ class TrgStore {
 
     static AddCustoms() {
         for r in this.Customs
-            this.NewCustom(r.cat, r.trig, r.txt, r.female)
+            this.NewCustom(r.cat, r.trig, r.txt, r.female, r.sendNow)
         this.Customs := []
     }
 
@@ -5584,13 +5625,17 @@ class TrgStore {
         }
     }
 
-    static Apply(it, cat, trig, txt, female := "") {
+    static Apply(it, cat, trig, txt, female := "", sendNow := -1) {
         oldKey := it.cat "|" it.trig
         it.cat := cat
         it.trig := trig
         it.alt := ConvLayout(trig)
         if !it.fn || it.live
             it.txt := txt
+        cleanText := it.txt
+        legacyEnter := this.TakeEnter(&cleanText)
+        it.txt := cleanText
+        it.sendNow := sendNow = -1 ? legacyEnter : sendNow
         it.female := female
         it.edited := it.custom ? false : this.Changed(it)
         this.MoveFav(oldKey, it)
@@ -5620,6 +5665,7 @@ class TrgStore {
         it.alt := ConvLayout(it.trig)
         if !it.fn || it.live
             it.txt := it.o.txt
+        it.sendNow := it.o.sendNow
         it.female := ""
         it.edited := false
         it.off := false
@@ -5645,8 +5691,8 @@ class TrgStore {
         this.Save()
     }
 
-    static AddNew(cat, trig, txt, female := "") {
-        it := this.NewCustom(cat, trig, txt, female)
+    static AddNew(cat, trig, txt, female := "", sendNow := -1) {
+        it := this.NewCustom(cat, trig, txt, female, sendNow)
         this.Save()
         return it
     }
@@ -5710,9 +5756,9 @@ SayEN(text, *) {
     SendInput("{Text}" Fill(text))
 }
 
-HSL(cat, trig, text, fn) {
+HSL(cat, trig, text, fn, sendNow := false) {
     h := {it: 0}
-    h.it := TrgStore.AddBuilt(cat, trig, text, (*) => fn(GenderReply(h.it)), true)
+    h.it := TrgStore.AddBuilt(cat, trig, text, (*) => (fn(GenderReply(h.it)), h.it.sendNow ? SendInput("{Enter}") : 0), true, sendNow)
 }
 
 DiscordReplies() {
@@ -5733,7 +5779,6 @@ DiscordReplies() {
 Reply_Hello(msg := "Приветствую, иду, ожидайте.") {
     LayoutRU()
     SendInput("{Text}" Fill(msg))
-    SendInput("{Enter}")
     Counter.Add(1)
     ; FastRep.waiting := false
 }
@@ -5750,8 +5795,8 @@ Snow() {
 
 RegisterLiveHotstrings() {
     DiscordReplies()
-    for t in [".ку", "/re"]
-        HSL("Репорты", t, "Приветствую, иду, ожидайте.", Reply_Hello)
+    for t in [".ку"]
+        HSL("Репорты", t, "Приветствую, иду, ожидайте.", Reply_Hello, true)
     HSF("Команды", "/snow", "погода extrasunny + /togglesnow 0", (*) => Snow())
     for ev in EventDefs()
         RegisterEvent(ev)
@@ -6131,7 +6176,7 @@ class Settings {
         if !this.sideCard
             return
         this.sideCard.GetPos(, , &pw, &ph)
-        Gfx.SetImage(this.sideCard, Gfx.SideCardBitmap(pw, ph, Cfg.Day, Cfg.Goal, UI.Pretty(Cfg.MenuKey)))
+        Gfx.SetImage(this.sideCard, Gfx.SideCardBitmap(pw, ph, Cfg.Day, Cfg.TodayGoal(), UI.Pretty(Cfg.MenuKey)))
     }
 
     static PageHead(title, sub, tw := 420, sw := 520) {
@@ -6378,7 +6423,7 @@ class Settings {
             return
         this.mainRep.GetPos(, , &w, &h)
         st := {rects: []}
-        Gfx.SetImage(this.mainRep, Gfx.MainRepBitmap(w, h, Cfg.Day, Cfg.Goal, Cfg.Week, Cfg.Days, Cfg.WD(), this.selDay, st))
+        Gfx.SetImage(this.mainRep, Gfx.MainRepBitmap(w, h, Cfg.Day, Cfg.TodayGoal(), Cfg.Week, Cfg.WeekGoal(), Cfg.Days, Cfg.WD(), this.selDay, st))
         this.barRects := st.rects
         this.SideRefresh()
     }
@@ -6431,8 +6476,8 @@ class Settings {
         this.pg.Push(c1, c2)
 
         this.Cd(394, 130, 270, 148, "МЕНЮ РЕПОРТОВ")
-        this.Cap(412, 164, 112, 28, "Норма в день")
-        this.Edt("goal", 526, 164, 120, 28, Cfg.Goal, true)
+        this.Cap(412, 164, 112, 28, "Нормы и счётчик")
+        this.pg.Push(UI.Btn(g, 526, 164, 120, 28, "Настроить", () => CounterDlg.Open(), "o", Th.c.card))
         this.overlayMoveBtn := UI.Btn(g, 412, 200, 112, 28, "Переместить", () => Overlay.BeginMove(), "o", Th.c.card)
         this.overlayVisibilityBtn := UI.Btn(g, 534, 200, 112, 28, Overlay.shown ? "Скрыть" : "Показать", () => Overlay.Toggle(), Overlay.shown ? "g" : "p", Th.c.card)
         this.pg.Push(this.overlayMoveBtn, this.overlayVisibilityBtn)
@@ -7582,7 +7627,6 @@ class Settings {
         f["dis"].Value := Cfg.Dis
         f["gadis"].Value := Cfg.DisGA
         f["zgadis"].Value := Cfg.DisZGA
-        f["goal"].Value := Cfg.Goal
         f["fraction"].Value := Cfg.Fraction
         f["dim"].Value := Cfg.Dimension
         f["fam"].Value := Cfg.Fam
@@ -7622,7 +7666,6 @@ class Settings {
         Cfg.Dis := Trim(f["dis"].Value)
         Cfg.DisGA := Trim(f["gadis"].Value)
         Cfg.DisZGA := Trim(f["zgadis"].Value)
-        Cfg.Goal := Max(1, ToInt(f["goal"].Value, 20))
         Cfg.Fraction := ToInt(f["fraction"].Value, 7)
         Cfg.Dimension := ToInt(f["dim"].Value, 222)
         Cfg.Fam := ToInt(f["fam"].Value, 6)
@@ -8157,7 +8200,7 @@ class TrgPage {
         for i, it in TrgStore.All {
             out .= '    {"cat": ' Json.Q(it.cat) ', "trig": ' Json.Q(it.trig) ', "txt": ' Json.Q(it.txt) ', "female": ' Json.Q(it.female)
                 . ', "custom": ' (it.custom ? "true" : "false") ', "off": ' (it.off ? "true" : "false")
-                . ', "fav": ' (Cfg.IsFav(it) ? "true" : "false")
+                . ', "fav": ' (Cfg.IsFav(it) ? "true" : "false") ', "sendNow": ' (it.sendNow ? "true" : "false")
                 . ', "ocat": ' Json.Q(it.o.cat) ', "otrig": ' Json.Q(it.o.trig)
                 . ', "fn": ' (it.fn ? "true" : "false") "}" (i < n ? "," : "") "`n"
         }
@@ -8193,7 +8236,7 @@ class TrgPage {
             if trig = "" || cat = "" || cat = "Избранное" || RegExMatch(trig, "\s")
                 continue
             out.Push({cat: cat, trig: trig, txt: String(e.Get("txt", "")), female: String(e.Get("female", "")), custom: e.Get("custom", true) ? true : false
-                , off: e.Get("off", false) ? true : false, fav: e.Get("fav", false) ? true : false
+                , off: e.Get("off", false) ? true : false, fav: e.Get("fav", false) ? true : false, sendNow: e.Has("sendNow") ? (e["sendNow"] ? true : false) : -1
                 , ocat: String(e.Get("ocat", "")), otrig: String(e.Get("otrig", ""))})
         }
         return out
@@ -8227,7 +8270,7 @@ class TrgPage {
                 skip += 1
                 continue
             }
-            it := TrgStore.NewCustom(e.cat, e.trig, e.txt, e.female)
+            it := TrgStore.NewCustom(e.cat, e.trig, e.txt, e.female, e.sendNow)
             if e.off
                 TrgStore.SetOff(it, true)
             if e.fav
@@ -8253,14 +8296,14 @@ class TrgPage {
                 used[key] := true
                 if it.live && InStr(e.txt, "+ Enter +")
                     e.txt := it.txt
-                if e.cat != it.cat || e.trig != it.trig || e.female != it.female || ((!it.fn || it.live) && e.txt != it.txt)
-                    TrgStore.Apply(it, e.cat, e.trig, e.txt, e.female)
+                if e.cat != it.cat || e.trig != it.trig || e.female != it.female || ((!it.fn || it.live) && e.txt != it.txt) || (e.sendNow != -1 && e.sendNow != it.sendNow)
+                    TrgStore.Apply(it, e.cat, e.trig, e.txt, e.female, e.sendNow)
                 TrgStore.SetOff(it, e.off)
                 upd += 1
                 if e.fav
                     Cfg.Favs[it.cat "|" it.trig] := true
             } else {
-                ni := TrgStore.NewCustom(e.cat, e.trig, e.txt, e.female)
+                ni := TrgStore.NewCustom(e.cat, e.trig, e.txt, e.female, e.sendNow)
                 if e.off
                     TrgStore.SetOff(ni, true)
                 if e.fav
@@ -8445,7 +8488,7 @@ class CatMenu {
 }
 
 class TrgDlg {
-    static g := 0, mode := "new", it := 0, f := Map(), catBtn := 0, catv := "", cap := 0, fav := 0, altLabel := 0
+    static g := 0, mode := "new", it := 0, f := Map(), catBtn := 0, catv := "", cap := 0, fav := 0, sendNow := 0, altLabel := 0
     static catGui := 0, catEdit := 0, catKeysInit := false
     static bDel := 0, confirm := false, cfTimer := 0, lastClick := 0, genderBtn := 0
     static viewGender := 1, maleText := "", femaleText := "", maleDirty := false, femaleDirty := false, switching := false
@@ -8466,7 +8509,7 @@ class TrgDlg {
         g.BackColor := Th.s.card
         g.MarginX := 0, g.MarginY := 0
         W := 430
-        H := 440
+        H := 490
         this.g := g
         UI.Label(g, 24, 18, 320, 34, isNew ? "Новый триггер" : "Изменить триггер", Th.s.hi, "s14 bold", Th.s.card)
         UI.Btn(g, W - 52, 20, 28, 28, "", () => TrgDlg.Close(), "ghost", Th.c.card, "close")
@@ -8505,6 +8548,9 @@ class TrgDlg {
                 , () => TrgDlg.SwitchGender(), "g", Th.c.card)
         else
             this.genderBtn := 0
+        this.sendNow := UI.Toggle(g, 24, 370, 182, 36, "Отправить сразу", !isNew && it.sendNow, Th.c.card)
+        UI.TogStyle[this.sendNow.Hwnd] := "check"
+        UI.TogDraw(this.sendNow)
 
         main := isNew ? "Создать триггер" : (it.off ? "Включить" : "Сохранить")
         btns := [[main, () => TrgDlg.Submit(), "p"], ["Отмена", () => TrgDlg.Close(), "g"]]
@@ -8519,7 +8565,7 @@ class TrgDlg {
         gap := 8
         bw := Floor((382 - gap * (btns.Length - 1)) / btns.Length)
         for i, d in btns {
-            b := UI.Btn(g, 24 + (i - 1) * (bw + gap), 380, bw, 40, d[1], d[2], d[3], Th.c.card)
+            b := UI.Btn(g, 24 + (i - 1) * (bw + gap), 430, bw, 40, d[1], d[2], d[3], Th.c.card)
             if d[1] = "Удалить" {
                 this.bDel := b
                 this.cfTimer := () => TrgDlg.ConfirmOff()
@@ -8722,7 +8768,7 @@ class TrgDlg {
             o := this.Collect(0)
             if !o
                 return
-            ni := TrgStore.AddNew(o.cat, o.trig, o.txt, o.female)
+            ni := TrgStore.AddNew(o.cat, o.trig, o.txt, o.female, UI.TogGet(this.sendNow))
             if UI.TogGet(this.fav) {
                 Cfg.Favs[ni.cat "|" ni.trig] := true
                 Cfg.SaveFavs()
@@ -8734,7 +8780,7 @@ class TrgDlg {
         o := this.Collect(it)
         if !o
             return
-        TrgStore.Apply(it, o.cat, o.trig, o.txt, o.female)
+        TrgStore.Apply(it, o.cat, o.trig, o.txt, o.female, UI.TogGet(this.sendNow))
         if it.off && !TrgStore.SetOff(it, false)
             return
         if (UI.TogGet(this.fav) ? true : false) != (Cfg.IsFav(it) ? true : false)
@@ -10699,6 +10745,105 @@ class ThemeDlg {
     }
 }
 
+class CounterDlg {
+    static g := 0, goals := [], done := [], total := 0, week := ""
+
+    static Open() {
+        if this.g
+            return
+        Cfg.CheckDate()
+        this.week := Cfg.CurWeek
+        g := Gui("-Caption +Border +Owner" Settings.g.Hwnd)
+        g.BackColor := Th.s.card
+        g.MarginX := 0, g.MarginY := 0
+        this.g := g
+        this.goals := [], this.done := []
+        UI.Label(g, 24, 18, 380, 32, "Счётчик репортов", Th.s.hi, "s14 bold", Th.s.card)
+        UI.Label(g, 24, 50, 400, 22, "Норма и выполненные репорты по дням", Th.s.dim, "s10 norm", Th.s.card)
+        UI.Btn(g, 408, 20, 28, 28, "", () => CounterDlg.Close(), "ghost", Th.c.card, "close")
+        card := UI.Card(g, 24, 86, 412, 400, "ТЕКУЩАЯ НЕДЕЛЯ")
+        Gfx.SetImage(card, Gfx.CardBitmap(412, 400, "ТЕКУЩАЯ НЕДЕЛЯ", "", Th.c.card))
+        UI.Label(g, 44, 125, 100, 24, "ДЕНЬ", Th.s.dim, "s9 bold", Th.s.card)
+        UI.Label(g, 155, 125, 112, 24, "НОРМА", Th.s.dim, "s9 bold", Th.s.card)
+        UI.Label(g, 286, 125, 126, 24, "СДЕЛАНО", Th.s.dim, "s9 bold", Th.s.card)
+        names := ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
+        loop 7 {
+            y := 158 + (A_Index - 1) * 40
+            UI.Label(g, 44, y, 108, 32, names[A_Index], Th.s.txt, "s10 norm", Th.s.card)
+            this.goals.Push(UI.Input(g, 155, y, 108, 32, Cfg.Goals[A_Index], "Number", false, Th.c.card).edit)
+            e := UI.Input(g, 286, y, 108, 32, Cfg.Days[A_Index], "Number", false, Th.c.card).edit
+            e.OnEvent("Change", (*) => CounterDlg.RefreshTotal())
+            this.done.Push(e)
+        }
+        this.total := UI.Label(g, 44, 452, 350, 26, "", Th.s.hi, "s11 bold", Th.s.card)
+        this.RefreshTotal()
+        UI.Btn(g, 24, 504, 146, 38, "Отмена", () => CounterDlg.Close(), "o", Th.c.card)
+        UI.Btn(g, 290, 504, 146, 38, "Сохранить", () => CounterDlg.Save(), "p", Th.c.card, "save")
+        UI.ApplyZ(g)
+        UI.Frame(g)
+        g.OnEvent("Escape", (*) => CounterDlg.Close())
+        g.OnEvent("Close", (*) => CounterDlg.Close())
+        Hover.Start(g)
+        WinGetPos(&sx, &sy, &sw, &sh, "ahk_id " Settings.g.Hwnd)
+        sc := A_ScreenDPI / 96
+        Settings.g.Opt("+Disabled")
+        g.Show(Format("w460 h558 x{} y{}", sx + Round((sw - 460 * sc) / 2), sy + Round((sh - 558 * sc) / 2)))
+    }
+
+    static RefreshTotal() {
+        total := 0
+        for e in this.done {
+            v := Trim(e.Value)
+            if IsInteger(v) && Integer(v) >= 0
+                total += Integer(v)
+        }
+        this.total.Text := "Сделано за неделю: " total
+    }
+
+    static Save() {
+        Cfg.CheckDate()
+        if Cfg.CurWeek != this.week {
+            Toast("Неделя сменилась. Откройте настройки счётчика снова")
+            this.Close()
+            return
+        }
+        goals := [], done := []
+        loop 7 {
+            goal := Trim(this.goals[A_Index].Value)
+            count := Trim(this.done[A_Index].Value)
+            if !IsInteger(goal) || Integer(goal) < 0 || !IsInteger(count) || Integer(count) < 0 {
+                Toast("Укажите для каждого дня целые числа от нуля")
+                return
+            }
+            goals.Push(Integer(goal))
+            done.Push(Integer(count))
+        }
+        Cfg.Goals := goals
+        Cfg.Days := done
+        Cfg.Day := done[Cfg.WD()]
+        Cfg.Week := 0
+        for count in done
+            Cfg.Week += count
+        Cfg.SaveCounter()
+        Overlay.Update()
+        this.Close()
+        Toast("Счётчик сохранён")
+    }
+
+    static Close() {
+        if !this.g
+            return
+        g := this.g
+        this.g := 0
+        Hover.Stop(g)
+        Hover.RemoveGui(g)
+        UI.Forget(g)
+        g.Destroy()
+        Settings.g.Opt("-Disabled")
+        WinActivate("ahk_id " Settings.g.Hwnd)
+    }
+}
+
 class FirstRun {
     static g := 0, male := 0, female := 0, goal := 0, dis := 0, disGA := 0, disZGA := 0
 
@@ -10772,6 +10917,8 @@ class FirstRun {
         }
         Cfg.Gender := UI.TogGet(this.male) ? 1 : 2
         Cfg.Goal := Integer(goal)
+        loop 7
+            Cfg.Goals[A_Index] := Cfg.Goal
         Cfg.Dis := discord[1]
         Cfg.DisGA := discord[2]
         Cfg.DisZGA := discord[3]
