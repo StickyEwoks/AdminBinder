@@ -4,7 +4,7 @@
 #UseHook
 
 SetWorkingDir(A_ScriptDir)
-APP_VERSION := "1.2.0"
+APP_VERSION := "1.2.1"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -129,7 +129,7 @@ class Updater {
 
     static StartCheck() => SetTimer(() => Updater.Check(true), -2500)
 
-    static ShowNotice(tag := "") {
+    static ShowNotice(tag := "", url := "", changes := "") {
         global APP_VERSION
         if this.currentGui
             return
@@ -139,7 +139,7 @@ class Updater {
         g.BackColor := UI.BG
         g.MarginX := 0, g.MarginY := 0
         this.currentGui := g
-        W := 700, H := available ? 278 : 246
+        W := 700, H := available ? 552 : 246
         card := g.Add("Text", Format("x12 y12 w{} h{} +0xE", W - 24, H - 24), "")
         Gfx.SetImage(card, Gfx.CardBitmap(W - 24, H - 24, "", ""))
         UI.ToBack(card)
@@ -157,9 +157,13 @@ class Updater {
             newTag := g.Add("Text", "x156 y148 w130 h24 +0xE", "")
             Gfx.SetImage(newTag, Gfx.DialogTagBitmap(130, 24, "НОВАЯ " SubStr(tag, 2)))
             UI.Label(g, 546, 148, 128, 24, "Есть обновление", Th.s.accL, "s9 norm", Th.s.card)
-            UI.Label(g, 26, 179, 648, 24, "Как обновиться: откройте «Настройки» и нажмите «Обновить».", Th.s.dim, "s10 norm", Th.s.card)
-            UI.Btn(g, 26, 211, 316, 40, "Позже", () => Updater.CloseCurrent(), "g", Th.c.card)
-            UI.Btn(g, 350, 211, 324, 40, "К настройкам", () => Updater.OpenSettings(), "p", Th.c.card)
+            UI.Label(g, 26, 181, 648, 24, "Что изменилось", Th.s.hi, "s11 bold", Th.s.card)
+            notes := UI.Input(g, 26, 208, 648, 232, changes = "" ? "Описание изменений не опубликовано." : changes
+                , "Multi ReadOnly +VScroll", true, Th.c.card)
+            UI.Dark(notes.edit)
+            UI.Label(g, 26, 451, 648, 24, "Нажмите «Обновить»: биндер скачает новую версию и перезапустится.", Th.s.dim, "s10 norm", Th.s.card)
+            UI.Btn(g, 26, 486, 316, 40, "Позже", () => Updater.CloseCurrent(), "g", Th.c.card)
+            UI.Btn(g, 350, 486, 324, 40, "Обновить", () => Updater.Install(tag, url), "p", Th.c.card)
         } else {
             UI.Label(g, 546, 148, 128, 24, "Версия актуальна", Th.s.dim2, "s9 norm", Th.s.card)
             UI.Btn(g, 26, 179, 648, 40, "Отлично", () => Updater.CloseCurrent(), "g", Th.c.card)
@@ -188,11 +192,6 @@ class Updater {
         try WinActivate("ahk_id " Settings.g.Hwnd)
     }
 
-    static OpenSettings() {
-        this.CloseCurrent()
-        Settings.Go("set")
-    }
-
     static Finish() {
         global APP_VERSION
         marker := A_ScriptFullPath ".update"
@@ -207,22 +206,91 @@ class Updater {
         }
     }
 
+    static CompareVersions(a, b) {
+        if !RegExMatch(a, "^v(\d+)\.(\d+)\.(\d+)$", &left)
+            throw Error("Некорректная версия релиза: " a)
+        if !RegExMatch(b, "^v(\d+)\.(\d+)\.(\d+)$", &right)
+            throw Error("Некорректная версия релиза: " b)
+        loop 3 {
+            if Integer(left[A_Index]) != Integer(right[A_Index])
+                return Integer(left[A_Index]) > Integer(right[A_Index]) ? 1 : -1
+        }
+        return 0
+    }
+
     static IsNewer(tag) {
         global APP_VERSION
-        if !RegExMatch(tag, "^v(\d+)\.(\d+)\.(\d+)$", &m)
-            throw Error("Некорректная версия релиза: " tag)
-        current := StrSplit(APP_VERSION, ".")
-        loop 3 {
-            if Integer(m[A_Index]) != Integer(current[A_Index])
-                return Integer(m[A_Index]) > Integer(current[A_Index])
-        }
-        return false
+        return this.CompareVersions(tag, "v" APP_VERSION) > 0
     }
 
     static TagFromReleaseUrl(url) {
         if !RegExMatch(url, "^https://github\.com/StickyEwoks/AdminBinder/releases/tag/(v\d+\.\d+\.\d+)$", &m)
             throw Error("Не удалось определить версию последнего релиза")
         return m[1]
+    }
+
+    static FormatChanges(releases, latestTag, complete := true) {
+        global APP_VERSION
+        selected := [], seen := Map()
+        for release in releases {
+            if !(release is Map) || release.Get("draft", false) || release.Get("prerelease", false)
+                continue
+            tag := release.Get("tag_name", "")
+            if !RegExMatch(tag, "^v\d+\.\d+\.\d+$") || seen.Has(tag)
+                continue
+            seen[tag] := true
+            if this.CompareVersions(tag, "v" APP_VERSION) <= 0 || this.CompareVersions(tag, latestTag) > 0
+                continue
+            pos := selected.Length + 1
+            while pos > 1 && this.CompareVersions(selected[pos - 1].Get("tag_name"), tag) > 0
+                pos -= 1
+            selected.InsertAt(pos, release)
+        }
+        lines := []
+        for release in selected {
+            body := release.Get("body", "")
+            for raw in StrSplit(StrReplace(body, "`r"), "`n") {
+                line := Trim(raw)
+                if line = "" || RegExMatch(line, "^#{1,6}\s") || RegExMatch(line, "^\*\*Full Changelog\*\*")
+                    continue
+                line := RegExReplace(line, "^(?:[-*+]|\d+[.)])\s+")
+                if line != ""
+                    lines.Push("• " line)
+            }
+        }
+        out := complete ? "" : "Не удалось загрузить весь список релизов. Ниже — доступные изменения.`r`n`r`n"
+        if !lines.Length
+            return out "Описание изменений не опубликовано."
+        for i, line in lines
+            out .= (i = 1 ? "" : "`r`n") line
+        return out
+    }
+
+    static FetchChanges(req, latestRelease, latestTag) {
+        releases := [], complete := true, page := 1
+        loop {
+            try {
+                req.Open("GET", "https://api.github.com/repos/StickyEwoks/AdminBinder/releases?per_page=100&page=" page, false)
+                req.SetRequestHeader("User-Agent", "MJBinder")
+                req.SetRequestHeader("Accept", "application/vnd.github+json")
+                req.Send()
+                if req.Status != 200
+                    throw Error("Не удалось получить список релизов")
+                batch := Json.Parse(req.ResponseText)
+                if !(batch is Array)
+                    throw Error("Некорректный список релизов")
+                for release in batch
+                    releases.Push(release)
+                if batch.Length < 100
+                    break
+                page += 1
+            } catch {
+                complete := false
+                break
+            }
+        }
+        releases.Push(latestRelease)
+        return this.FormatChanges(releases, latestTag, complete)
     }
 
     static Check(startup := false) {
@@ -232,8 +300,8 @@ class Updater {
                 MsgBox("Обновление доступно только для MJBinder.ahk.", "Обновление")
             return
         }
-        temp := A_ScriptFullPath "." DllCall("GetCurrentProcessId") ".download"
         try {
+            release := 0
             req := ComObject("WinHttp.WinHttpRequest.5.1")
             req.SetTimeouts(startup ? 3000 : 5000, startup ? 3000 : 5000, startup ? 5000 : 15000, startup ? 5000 : 15000)
             req.Open("GET", "https://api.github.com/repos/StickyEwoks/AdminBinder/releases/latest", false)
@@ -259,6 +327,7 @@ class Updater {
                     throw Error("GitHub API вернул код " apiStatus ", страница релиза — " req.Status)
                 tag := this.TagFromReleaseUrl(req.Option(1))
                 url := "https://github.com/StickyEwoks/AdminBinder/releases/download/" tag "/MJBinder.ahk"
+                release := Map("tag_name", tag, "body", "")
             }
             if !this.IsNewer(tag) {
                 if !startup
@@ -268,12 +337,19 @@ class Updater {
             expected := "https://github.com/StickyEwoks/AdminBinder/releases/download/" tag "/MJBinder.ahk"
             if url != expected
                 throw Error("В релизе " tag " нет файла MJBinder.ahk")
-            if startup {
-                this.ShowNotice(tag)
-                return
-            }
-            if MsgBox("Доступна версия " tag ". Установить её и перезапустить биндер?", "Обновление", "YesNo") != "Yes"
-                return
+            this.ShowNotice(tag, url, this.FetchChanges(req, release, tag))
+        } catch as err {
+            if !startup
+                MsgBox("Не удалось проверить обновление: " err.Message, "Обновление", "Iconx")
+        }
+    }
+
+    static Install(tag, url) {
+        if !this.currentGui
+            return
+        this.CloseCurrent()
+        temp := A_ScriptFullPath "." DllCall("GetCurrentProcessId") ".download"
+        try {
             Download(url, temp)
             downloaded := FileRead(temp, "UTF-8")
             if !InStr(downloaded, "#Requires AutoHotkey v2.0") || !InStr(downloaded, 'APP_VERSION := "' SubStr(tag, 2) '"')
@@ -283,8 +359,7 @@ class Updater {
             FileMove(temp, A_ScriptFullPath, true)
             Reload()
         } catch as err {
-            if !startup
-                MsgBox("Не удалось обновить биндер: " err.Message, "Обновление", "Iconx")
+            MsgBox("Не удалось обновить биндер: " err.Message, "Обновление", "Iconx")
         } finally {
             if FileExist(temp)
                 try FileDelete(temp)
@@ -8371,6 +8446,7 @@ class CatMenu {
 
 class TrgDlg {
     static g := 0, mode := "new", it := 0, f := Map(), catBtn := 0, catv := "", cap := 0, fav := 0, altLabel := 0
+    static catGui := 0, catEdit := 0, catKeysInit := false
     static bDel := 0, confirm := false, cfTimer := 0, lastClick := 0, genderBtn := 0
     static viewGender := 1, maleText := "", femaleText := "", maleDirty := false, femaleDirty := false, switching := false
 
@@ -8478,10 +8554,69 @@ class TrgDlg {
     }
 
     static NewCat() {
-        this.g.Opt("+OwnDialogs")
-        r := InputBox("Название нового раздела", "Новый раздел", "w300 h130")
-        if r.Result = "OK" && Trim(r.Value) != ""
-            this.SetCat(Trim(r.Value))
+        if this.catGui
+            return
+        if !this.catKeysInit {
+            this.catKeysInit := true
+            HotIf(HotCond("newCatKeys", (*) => TrgDlg.catGui && WinActive("ahk_id " TrgDlg.catGui.Hwnd)))
+            Hotkey("Enter", (*) => TrgDlg.SaveCat(), "On")
+            Hotkey("NumpadEnter", (*) => TrgDlg.SaveCat(), "On")
+            HotIf()
+        }
+        parent := this.g
+        g := Gui("-Caption +Border +Owner" parent.Hwnd)
+        g.BackColor := UI.BG
+        g.MarginX := 0, g.MarginY := 0
+        W := 360, H := 216
+        this.catGui := g
+        card := g.Add("Text", Format("x12 y12 w{} h{} +0xE", W - 24, H - 24), "")
+        Gfx.SetImage(card, Gfx.CardBitmap(W - 24, H - 24, "", ""))
+        UI.ToBack(card)
+        badge := g.Add("Text", "x24 y22 w36 h36 +0xE", "")
+        Gfx.SetImage(badge, Gfx.DialogBadgeBitmap(36, 36, "plus"))
+        UI.Label(g, 68, 20, 230, 34, "Новый раздел", Th.s.hi, "s14 bold", Th.s.card)
+        UI.Btn(g, W - 52, 22, 28, 28, "", () => TrgDlg.CloseCat(), "ghost", Th.c.card, "close")
+        UI.Label(g, 24, 73, 300, 20, "Название раздела", Th.s.dim, "s10 norm", Th.s.card)
+        field := UI.Input(g, 24, 97, 312, 38, "", "", false, Th.c.card)
+        this.catEdit := field.edit
+        UI.Btn(g, 24, 156, 148, 38, "Создать", () => TrgDlg.SaveCat(), "p", Th.c.card)
+        UI.Btn(g, 180, 156, 156, 38, "Отмена", () => TrgDlg.CloseCat(), "g", Th.c.card)
+        UI.ApplyZ(g)
+        UI.Frame(g)
+        g.OnEvent("Escape", (*) => TrgDlg.CloseCat())
+        g.OnEvent("Close", (*) => TrgDlg.CloseCat())
+        Hover.Start(g)
+        WinGetPos(&sx, &sy, &sw, &sh, "ahk_id " parent.Hwnd)
+        sc := A_ScreenDPI / 96
+        parent.Opt("+Disabled")
+        g.Show(Format("w{} h{} x{} y{}", W, H, sx + Round((sw - W * sc) / 2), sy + Round((sh - H * sc) / 2)))
+        field.edit.Focus()
+    }
+
+    static SaveCat() {
+        name := Trim(this.catEdit.Value)
+        if name = "" {
+            Toast("Введите название раздела")
+            this.catEdit.Focus()
+            return
+        }
+        this.CloseCat()
+        this.SetCat(name)
+    }
+
+    static CloseCat(refocus := true) {
+        if !this.catGui
+            return
+        g := this.catGui
+        this.catGui := 0
+        this.catEdit := 0
+        Hover.Stop(g)
+        Hover.RemoveGui(g)
+        UI.Forget(g)
+        try this.g.Opt("-Disabled")
+        g.Destroy()
+        if refocus && this.g
+            try WinActivate("ahk_id " this.g.Hwnd)
     }
 
     static Count() {
@@ -8525,6 +8660,7 @@ class TrgDlg {
     static Close(refocus := true) {
         if !this.g
             return
+        this.CloseCat(false)
         CatMenu.Hide(false)
         g := this.g
         this.g := 0
