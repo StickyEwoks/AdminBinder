@@ -4,7 +4,7 @@
 #UseHook
 
 SetWorkingDir(A_ScriptDir)
-APP_VERSION := "1.1.8"
+APP_VERSION := "1.2.0"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -125,6 +125,74 @@ WriteTextFile(path, text, encoding := "UTF-8") {
 }
 
 class Updater {
+    static currentGui := 0
+
+    static StartCheck() => SetTimer(() => Updater.Check(true), -2500)
+
+    static ShowNotice(tag := "") {
+        global APP_VERSION
+        if this.currentGui
+            return
+        available := (tag != "")
+        owner := Settings.g
+        g := Gui("-Caption +Border +Owner" owner.Hwnd)
+        g.BackColor := UI.BG
+        g.MarginX := 0, g.MarginY := 0
+        this.currentGui := g
+        W := 700, H := available ? 278 : 246
+        card := g.Add("Text", Format("x12 y12 w{} h{} +0xE", W - 24, H - 24), "")
+        Gfx.SetImage(card, Gfx.CardBitmap(W - 24, H - 24, "", ""))
+        UI.ToBack(card)
+        badge := g.Add("Text", "x26 y26 w40 h40 +0xE", "")
+        Gfx.SetImage(badge, Gfx.DialogBadgeBitmap(40, 40, available ? "download" : "check"))
+        UI.Label(g, 78, 28, 520, 36, "Обновление", Th.s.hi, "s14 bold", Th.s.card)
+        UI.Btn(g, W - 54, 28, 28, 28, "", () => Updater.CloseCurrent(), "ghost", Th.c.card, "close")
+        UI.Label(g, 26, 78, 648, 32, available ? "Доступна новая версия!" : "Всё обновлено!", Th.s.hi, "s16 bold", Th.s.card)
+        UI.Label(g, 26, 112, 648, 26, available
+            ? "У вас установлена версия v" APP_VERSION ". Уже доступна версия " tag "."
+            : "У вас установлена последняя версия приложения. Обновления не требуются.", Th.s.dim, "s10 norm", Th.s.card)
+        versionTag := g.Add("Text", "x26 y148 w120 h24 +0xE", "")
+        Gfx.SetImage(versionTag, Gfx.DialogTagBitmap(120, 24, "VERSION " APP_VERSION))
+        if available {
+            newTag := g.Add("Text", "x156 y148 w130 h24 +0xE", "")
+            Gfx.SetImage(newTag, Gfx.DialogTagBitmap(130, 24, "НОВАЯ " SubStr(tag, 2)))
+            UI.Label(g, 546, 148, 128, 24, "Есть обновление", Th.s.accL, "s9 norm", Th.s.card)
+            UI.Label(g, 26, 179, 648, 24, "Как обновиться: откройте «Настройки» и нажмите «Обновить».", Th.s.dim, "s10 norm", Th.s.card)
+            UI.Btn(g, 26, 211, 316, 40, "Позже", () => Updater.CloseCurrent(), "g", Th.c.card)
+            UI.Btn(g, 350, 211, 324, 40, "К настройкам", () => Updater.OpenSettings(), "p", Th.c.card)
+        } else {
+            UI.Label(g, 546, 148, 128, 24, "Версия актуальна", Th.s.dim2, "s9 norm", Th.s.card)
+            UI.Btn(g, 26, 179, 648, 40, "Отлично", () => Updater.CloseCurrent(), "g", Th.c.card)
+        }
+        UI.ApplyZ(g)
+        UI.Frame(g)
+        g.OnEvent("Escape", (*) => Updater.CloseCurrent())
+        g.OnEvent("Close", (*) => Updater.CloseCurrent())
+        Hover.Start(g)
+        WinGetPos(&sx, &sy, &sw, &sh, "ahk_id " owner.Hwnd)
+        sc := A_ScreenDPI / 96
+        owner.Opt("+Disabled")
+        g.Show(Format("w{} h{} x{} y{}", W, H, sx + Round((sw - W * sc) / 2), sy + Round((sh - H * sc) / 2)))
+    }
+
+    static CloseCurrent() {
+        if !this.currentGui
+            return
+        g := this.currentGui
+        this.currentGui := 0
+        Hover.Stop(g)
+        Hover.RemoveGui(g)
+        UI.Forget(g)
+        try Settings.g.Opt("-Disabled")
+        g.Destroy()
+        try WinActivate("ahk_id " Settings.g.Hwnd)
+    }
+
+    static OpenSettings() {
+        this.CloseCurrent()
+        Settings.Go("set")
+    }
+
     static Finish() {
         global APP_VERSION
         marker := A_ScriptFullPath ".update"
@@ -157,16 +225,17 @@ class Updater {
         return m[1]
     }
 
-    static Check() {
+    static Check(startup := false) {
         global APP_VERSION
         if A_IsCompiled {
-            MsgBox("Обновление доступно только для MJBinder.ahk.", "Обновление")
+            if !startup
+                MsgBox("Обновление доступно только для MJBinder.ahk.", "Обновление")
             return
         }
         temp := A_ScriptFullPath "." DllCall("GetCurrentProcessId") ".download"
         try {
             req := ComObject("WinHttp.WinHttpRequest.5.1")
-            req.SetTimeouts(5000, 5000, 15000, 15000)
+            req.SetTimeouts(startup ? 3000 : 5000, startup ? 3000 : 5000, startup ? 5000 : 15000, startup ? 5000 : 15000)
             req.Open("GET", "https://api.github.com/repos/StickyEwoks/AdminBinder/releases/latest", false)
             req.SetRequestHeader("User-Agent", "MJBinder")
             req.SetRequestHeader("Accept", "application/vnd.github+json")
@@ -180,6 +249,8 @@ class Updater {
                         url := asset.Get("browser_download_url", "")
                 }
             } else {
+                if startup
+                    return
                 apiStatus := req.Status
                 req.Open("GET", "https://github.com/StickyEwoks/AdminBinder/releases/latest", false)
                 req.SetRequestHeader("User-Agent", "MJBinder")
@@ -190,12 +261,17 @@ class Updater {
                 url := "https://github.com/StickyEwoks/AdminBinder/releases/download/" tag "/MJBinder.ahk"
             }
             if !this.IsNewer(tag) {
-                MsgBox("У вас последняя версия: v" APP_VERSION, "Обновление")
+                if !startup
+                    this.ShowNotice()
                 return
             }
             expected := "https://github.com/StickyEwoks/AdminBinder/releases/download/" tag "/MJBinder.ahk"
             if url != expected
                 throw Error("В релизе " tag " нет файла MJBinder.ahk")
+            if startup {
+                this.ShowNotice(tag)
+                return
+            }
             if MsgBox("Доступна версия " tag ". Установить её и перезапустить биндер?", "Обновление", "YesNo") != "Yes"
                 return
             Download(url, temp)
@@ -207,7 +283,8 @@ class Updater {
             FileMove(temp, A_ScriptFullPath, true)
             Reload()
         } catch as err {
-            MsgBox("Не удалось обновить биндер: " err.Message, "Обновление", "Iconx")
+            if !startup
+                MsgBox("Не удалось обновить биндер: " err.Message, "Обновление", "Iconx")
         } finally {
             if FileExist(temp)
                 try FileDelete(temp)
@@ -2556,6 +2633,24 @@ class Gfx {
 
     static CardBitmap(w, h, title, right) => this.Render(w, h, (cx) => Gfx.DrawCard(cx, title, right))
 
+    static DialogBadgeBitmap(w, h, icon) => this.Render(w, h, (cx) => Gfx.DrawDialogBadge(cx, icon), Th.c.card)
+
+    static DrawDialogBadge(cx, icon) {
+        s := cx.s
+        this.FillRR(cx.gr, 0, 0, cx.w, cx.h, 12 * s, Th.c.field)
+        this.StrokeRR(cx.gr, 0.5, 0.5, cx.w - 1, cx.h - 1, 12 * s, Th.c.line2, 1)
+        this.Icon(cx.gr, icon, (cx.w - 22 * s) / 2, (cx.h - 22 * s) / 2, 22 * s, Th.c.hi, Th.c.field, 2)
+    }
+
+    static DialogTagBitmap(w, h, label) => this.Render(w, h, (cx) => Gfx.DrawDialogTag(cx, label), Th.c.card)
+
+    static DrawDialogTag(cx, label) {
+        s := cx.s
+        this.FillRR(cx.gr, 0, 0, cx.w, cx.h, 8 * s, Th.c.field)
+        this.StrokeRR(cx.gr, 0.5, 0.5, cx.w - 1, cx.h - 1, 8 * s, Th.c.line, 1)
+        this.TextIn(cx.gr, this.F(cx, 10, true), label, 0, 0, cx.w, cx.h, Th.c.txt)
+    }
+
     static DrawCard(cx, title, right) {
         s := cx.s
         this.CardBase(cx)
@@ -3317,7 +3412,7 @@ class Gfx {
 
         pts := this.Scl([25, 13, 16, 25, 23, 25, 22, 33, 31, 21, 24, 21], x + 3 * s, y, s * 0.52)
         this.FillPoly(gr, pts, pal.logo)
-        this.TextAtY(gr, f9b, "AutoHotKey", x + 26 * s, y, hh, pal.hi)
+        this.TextAtY(gr, f9b, "MJBinder", x + 26 * s, y, hh, pal.hi)
         this.FillEllipse(gr, x + w - 32 * s, y + 9 * s, 6 * s, pal.line2)
         this.FillEllipse(gr, x + w - 18 * s, y + 9 * s, 6 * s, pal.line2)
 
@@ -10320,12 +10415,17 @@ class ThemeDlg {
         isNew := !d
         this.cur := d
         g := Gui("-Caption +Border +Owner" S.g.Hwnd)
-        g.BackColor := Th.s.card
+        g.BackColor := UI.BG
         g.MarginX := 0, g.MarginY := 0
         W := 430
-        H := 616
+        H := 640
         this.g := g
-        UI.Label(g, 24, 18, 320, 34, isNew ? "Своя тема" : "Изменить тему", Th.s.hi, "s14 bold", Th.s.card)
+        card := g.Add("Text", Format("x12 y12 w{} h{} +0xE", W - 24, H - 24), "")
+        Gfx.SetImage(card, Gfx.CardBitmap(W - 24, H - 24, "", ""))
+        UI.ToBack(card)
+        badge := g.Add("Text", "x24 y22 w36 h36 +0xE", "")
+        Gfx.SetImage(badge, Gfx.DialogBadgeBitmap(36, 36, "palette"))
+        UI.Label(g, 68, 18, 280, 34, isNew ? "Новая тема" : "Изменить тему", Th.s.hi, "s14 bold", Th.s.card)
         UI.Btn(g, W - 52, 20, 28, 28, "", () => ThemeDlg.Close(), "ghost", Th.c.card, "close")
 
         UI.Label(g, 24, 56, 200, 20, "Название", Th.s.dim, "s10 norm", Th.s.card)
@@ -10555,6 +10655,7 @@ class FirstRun {
         Settings.Revert(false)
         Settings.MainRefresh()
         WinActivate("ahk_id " Settings.g.Hwnd)
+        Updater.StartCheck()
     }
 
     static Error(message) {
@@ -11526,3 +11627,5 @@ SetTimer(() => TrimMem(true), -15000)
 SetTimer(TrimMem, 120000)
 SetTimer(() => Cfg.CheckDate(), 1000)
 Updater.Finish()
+if !FirstRun.g
+    Updater.StartCheck()
