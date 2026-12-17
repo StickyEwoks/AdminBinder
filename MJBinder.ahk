@@ -4,7 +4,7 @@
 #UseHook
 
 SetWorkingDir(A_ScriptDir)
-APP_VERSION := "1.4.0"
+APP_VERSION := "1.4.1"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -4240,18 +4240,6 @@ Toast_Kill(t) {
     try t.Destroy()
 }
 
-LayoutRU() {
-    if !Clicker.Active()
-        return
-    try SendMessage(0x50, 0, 0x4190419, , "A")
-}
-
-LayoutEN() {
-    if !Clicker.Active()
-        return
-    try SendMessage(0x50, 0, 0x4090409, , "A")
-}
-
 GameActive(*) => Clicker.Active()
 
 BinderActive(*) => Clicker.Active() || WinActive("ahk_pid " DllCall("GetCurrentProcessId"))
@@ -4272,19 +4260,28 @@ GameInput(keys) {
     SendInput(keys)
 }
 
+GameText(text, after := "") {
+    if RegExMatch(text, "^/[a-zA-Z0-9_]+ $") {
+        GameInput("{Text}" SubStr(text, 1, -1))
+        GameInput("{Space}")
+    } else
+        GameInput("{Text}" text)
+    if after != ""
+        GameInput(after)
+}
+
 ChatCmd(cmd, pre := 400, post := 400) {
-    LayoutRU()
-    GameSend("{T}")
+    GameSend("{sc014}")
     Sleep(pre)
-    GameSend(cmd)
+    GameText(cmd, "{Enter}")
     Sleep(post)
 }
 
 
 ChatRaw(cmd, pre := 300, post := 300) {
-    GameSend("{T}")
+    GameSend("{sc014}")
     Sleep(pre)
-    GameSend(cmd)
+    GameText(cmd, "{Enter}")
     Sleep(post)
 }
 
@@ -4443,36 +4440,34 @@ class Overlay {
 }
 
 ChatCustom(cmd) {
-    GameSend("{T}")
+    GameSend("{sc014}")
     Sleep(300)
-    GameSend("{Raw}" cmd)
-    GameSend("{Enter}")
+    GameText(cmd, "{Enter}")
     Sleep(300)
 }
 
 Act_Vhod() {
-    LayoutEN()
     L := Map()
     for k, v in Cfg.Login
         L[k] := v && !Cfg.LoginHide.Has(k)
     if L["templeader"]
-        ChatRaw("/templeader " Cfg.Fraction "{Enter}")
+        ChatRaw("/templeader " Cfg.Fraction)
     if L["gm"]
-        ChatRaw("/gm{Enter}")
+        ChatRaw("/gm")
     if L["esp"]
-        ChatRaw("/esp 3{Enter}")
+        ChatRaw("/esp 3")
     if L["chide"]
-        ChatRaw("/chide{Enter}")
+        ChatRaw("/chide")
     if L["settime"]
-        ChatRaw("/settimelocal " Cfg.SetTime "{Enter}")
+        ChatRaw("/settimelocal " Cfg.SetTime)
     if L["dl"]
-        ChatRaw("/dl{Enter}")
+        ChatRaw("/dl")
     if L["weather"]
-        ChatRaw("/setweatherlocal extrasunny{Enter}")
+        ChatRaw("/setweatherlocal extrasunny")
     if L["snow"]
-        ChatRaw("/togglesnow 0{Enter}")
+        ChatRaw("/togglesnow 0")
     if L["advtoggle"]
-        ChatRaw("/advtoggle 0{Enter}")
+        ChatRaw("/advtoggle 0")
     for c in Cfg.LoginCustom {
         if c.on && !c.hide
             ChatCustom(c.cmd)
@@ -4484,62 +4479,62 @@ Act_RepMinus() => Counter.Add(-1)
 
 Act_FamStart() {
     Sleep(150)
-    GameSend("{t}")
+    GameSend("{sc014}")
     Sleep(150)
-    GameSend("/startfamtimer " Cfg.Fam " " Cfg.Radius " 120")
+    GameText("/startfamtimer " Cfg.Fam " " Cfg.Radius " 120")
 }
 
 Act_FamList() {
     Sleep(150)
-    GameSend("{t}")
+    GameSend("{sc014}")
     Sleep(150)
-    GameSend("/listfamtimers{enter}")
+    GameText("/listfamtimers", "{Enter}")
 }
 
 Act_FamStop() {
     Sleep(150)
-    GameSend("{t}")
+    GameSend("{sc014}")
     Sleep(150)
-    GameSend("/stopfamtimer{space}")
+    GameText("/stopfamtimer", "{Space}")
 }
 
 Act_FamContinue() {
     Sleep(150)
-    GameSend("{t}")
+    GameSend("{sc014}")
     Sleep(150)
-    GameSend("/continuefamtimer{space}")
+    GameText("/continuefamtimer", "{Space}")
 }
 
 Act_FamDelete() {
     Sleep(150)
-    GameSend("{t}")
+    GameSend("{sc014}")
     Sleep(150)
-    GameSend("/deletefamtimer{space}")
+    GameText("/deletefamtimer", "{Space}")
 }
 
 Act_FEventOn() {
     Sleep(150)
     RequireGame()
     BlockInput("SendAndMouse")
-    GameSend("{t}")
+    GameSend("{sc014}")
     Sleep(150)
-    GameSend("/feventon " Cfg.Fam "{space}")
+    GameText("/feventon " Cfg.Fam, "{Space}")
 }
 
 Act_FEventOff() {
     Sleep(150)
     RequireGame()
     BlockInput("SendAndMouse")
-    GameSend("{t}")
+    GameSend("{sc014}")
     Sleep(150)
-    GameSend("/feventoff " Cfg.Fam)
+    GameText("/feventoff " Cfg.Fam)
 }
 
 Act_CtpVeh(coords) {
     for coord in coords {
-        ChatCmd("/ctp " coord "{Enter}")
-        ChatCmd("/veh taycan{Enter}")
-        GameSend("{L}")
+        ChatCmd("/ctp " coord)
+        ChatCmd("/veh taycan")
+        GameSend("{sc026}")
         Sleep(400)
     }
 }
@@ -4586,18 +4581,17 @@ Act_Derb() {
     tanker := ["3088.01 -4717.32 14.61", "3095.18 -4720.91 14.61", "3101.45 -4720.23 14.61", "3089.13 -4685.09 15.41"]
     for coord in coords {
         c := Trim(coord)
-        ChatCmd("/ctp " c "{Enter}")
-        LayoutRU()
-        GameSend("{T}")
+        ChatCmd("/ctp " c)
+        GameSend("{sc014}")
         Sleep(1000)
         if InList(phantom, c) {
-            GameSend("/veh phantom2 67 67{Enter}")
+            GameText("/veh phantom2 67 67", "{Enter}")
             Sleep(200)
         } else if InList(tanker, c) {
-            GameSend("/veh tankercar{Enter}")
+            GameText("/veh tankercar", "{Enter}")
             Sleep(200)
         } else {
-            GameSend("/rveh matiz 135 135 4 4{Enter}")
+            GameText("/rveh matiz 135 135 4 4", "{Enter}")
         }
         if c = "3087.505 -4811.254 15" {
             Sleep(300)
@@ -4611,24 +4605,22 @@ Act_Derb() {
         }
         Sleep(400)
     }
-    ChatCmd("/ctp 3032.748 -4703.704 15{Enter}")
-    LayoutRU()
-    GameSend("{T}")
+    ChatCmd("/ctp 3032.748 -4703.704 15")
+    GameSend("{sc014}")
     Sleep(400)
-    GameSend("{T}")
+    GameSend("{sc014}")
     Act_Vb()
 }
 
 Act_Vb() {
     for coord in ["-268 -736 125", "-266.730 -731.052 125", "-293.955 -728.136 123"] {
-        ChatCmd("/ctp " coord "{Enter}", 400, 500)
-        LayoutRU()
-        GameSend("{T}")
+        ChatCmd("/ctp " coord, 400, 500)
+        GameSend("{sc014}")
         Sleep(400)
         if coord != "-293.955 -728.136 123"
-            GameSend("/veh bdivo 135 135{Enter}")
+            GameText("/veh bdivo 135 135", "{Enter}")
         else
-            GameSend("/eventon{Enter}")
+            GameText("/eventon", "{Enter}")
         Sleep(400)
     }
 }
@@ -4638,7 +4630,7 @@ Act_SpecOff() {
     BlockInput("SendAndMouse")
     GameSend("{sc14}")
     Sleep(150)
-    GameSend("/specoff{Enter}")
+    GameText("/specoff", "{Enter}")
     Sleep(300)
     GameSend("{F5}")
 }
@@ -4709,17 +4701,16 @@ class Issue {
         this.sending := true
         try {
             item := this.commands[this.done + 1]
-            LayoutRU()
             if !this.CheckActive()
                 return
-            Send("{T}")
+            Send("{sc014}")
             Sleep(250)
             if !this.CheckActive()
                 return
-            LayoutRU()
+            SendInput("{Text}" item.text)
             if !this.CheckActive()
                 return
-            Send(item.text "+`n")
+            SendInput("+{Enter}")
             Sleep(200)
             if !this.CheckActive()
                 return
@@ -5253,10 +5244,9 @@ class FastRep {
             if !this.CheckActive()
                 return
             if A_Index > 1 {
-                SendInput("^a{Backspace}")
+                SendInput("^{sc01E}{Backspace}")
                 Sleep(30)
             }
-            LayoutRU()
             if !this.CheckActive()
                 return
             SendInput("{Text}" msg)
@@ -5303,9 +5293,8 @@ class FastRep {
 
 RunEvent(lines) {
     SetKeyDelay(5, 5)
-    LayoutEN()
     for i, line in lines {
-        GameSend(line)
+        GameText(line, i < lines.Length ? "+{Enter}" : "")
         if i < lines.Length
             Sleep(300)
     }
@@ -5317,20 +5306,20 @@ EventDefs() {
         return list
     o := "/o Уважаемые игроки, сейчас будет проведено мероприятие под названием `"{}`", призовой фонд которого составляет 50.000$. Если вы хотите принять в нем участие, введите команду /event."
     list := [
-        {trig: ".прятки", title: "Прятки", lines: ["/tp id+`n", "/eventon+`n"
-            , "/gw id weapon_heavysniper_mk2 9999+`n", "/gw id weapon_heavysniper_mk2 9999+`n", "/gw id weapon_heavysniper_mk2 9999+`n"
-            , Format(o, "Прятки") "{!}+`n", "/eventoff"]},
-        {trig: ".дерби", title: "Дерби", lines: ["/tp id+`n", "/eventon+`n", "/veh matiz (30)+`n", "/veh phantom2 (5)+`n"
-            , "/gw id weapon_rpg 9999+`n", Format(o, "Дерби") "{!}+`n", "/eventoff"]},
-        {trig: ".вышибалы", title: "Вышибалы", lines: ["/tp id+`n", "/eventon+`n", "/veh bdivo 3+`n"
-            , "/gw id weapon_rpg 9999+`n", Format(o, "Вышибалы") "{!}+`n", "/eventoff"]},
-        {trig: ".анекдоты", title: "Анекдоты", lines: ["/tp id+`n", "/eventon+`n"
-            , "/gw id weapon_heavysniper_mk2 99999+`n", "/gw id weapon_heavysniper_mk2 99999+`n"
-            , Format(o, "Конкурс анекдотов") "+`n", "/eventoff"]},
-        {trig: ".экстрасенсы", title: "Экстрасенсы", lines: ["/tp id+`n", "/eventon+`n"
-            , "/gw id weapon_firework 9999+`n", "/gw id weapon_firework 9999+`n"
-            , "/veh vaz2109+`n", "/veh tr3+`n", "/veh speedo2+`n", "/veh dominator6+`n", "/veh ztype+`n"
-            , Format(o, "Битва Экстрасенсов") "+`n", "/eventoff"]}
+        {trig: ".прятки", title: "Прятки", lines: ["/tp id", "/eventon"
+            , "/gw id weapon_heavysniper_mk2 9999", "/gw id weapon_heavysniper_mk2 9999", "/gw id weapon_heavysniper_mk2 9999"
+            , Format(o, "Прятки") "!", "/eventoff"]},
+        {trig: ".дерби", title: "Дерби", lines: ["/tp id", "/eventon", "/veh matiz (30)", "/veh phantom2 (5)"
+            , "/gw id weapon_rpg 9999", Format(o, "Дерби") "!", "/eventoff"]},
+        {trig: ".вышибалы", title: "Вышибалы", lines: ["/tp id", "/eventon", "/veh bdivo 3"
+            , "/gw id weapon_rpg 9999", Format(o, "Вышибалы") "!", "/eventoff"]},
+        {trig: ".анекдоты", title: "Анекдоты", lines: ["/tp id", "/eventon"
+            , "/gw id weapon_heavysniper_mk2 99999", "/gw id weapon_heavysniper_mk2 99999"
+            , Format(o, "Конкурс анекдотов"), "/eventoff"]},
+        {trig: ".экстрасенсы", title: "Экстрасенсы", lines: ["/tp id", "/eventon"
+            , "/gw id weapon_firework 9999", "/gw id weapon_firework 9999"
+            , "/veh vaz2109", "/veh tr3", "/veh speedo2", "/veh dominator6", "/veh ztype"
+            , Format(o, "Битва Экстрасенсов"), "/eventoff"]}
     ]
     return list
 }
@@ -5516,12 +5505,12 @@ class TrgStore {
         pos := 1
         while found := RegExMatch(reply, "\{[^{}]+\}", &key, pos) {
             if found > pos
-                GameInput("{Text}" SubStr(reply, pos, found - pos))
+                GameText(SubStr(reply, pos, found - pos))
             GameInput(key[0])
             pos := found + StrLen(key[0])
         }
         if pos <= StrLen(reply)
-            GameInput("{Text}" SubStr(reply, pos))
+            GameText(SubStr(reply, pos))
         if it.sendNow
             GameInput("{Enter}")
     }
@@ -5768,8 +5757,7 @@ Fill(text) {
 }
 
 SayEN(text, *) {
-    LayoutEN()
-    GameInput("{Text}" Fill(text))
+    GameText(Fill(text))
 }
 
 HSL(cat, trig, text, fn, sendNow := false) {
@@ -5793,20 +5781,18 @@ DiscordReplies() {
 }
 
 Reply_Hello(msg := "Приветствую, иду, ожидайте.") {
-    LayoutRU()
-    GameInput("{Text}" Fill(msg))
+    GameText(Fill(msg))
     Counter.Add(1)
     ; FastRep.waiting := false
 }
 
 Snow() {
-    LayoutRU()
     Sleep(200)
-    GameInput("/setweatherlocal extrasunny{enter}")
+    GameText("/setweatherlocal extrasunny", "{Enter}")
     Sleep(600)
-    GameInput("{t}")
+    GameInput("{sc014}")
     Sleep(200)
-    GameInput("/togglesnow 0{enter}")
+    GameText("/togglesnow 0", "{Enter}")
 }
 
 RegisterLiveHotstrings() {
@@ -11663,10 +11649,9 @@ class ChatBinds {
             left := Min(Integer(m[1]), 20)
             cmd := SubStr(cmd, 1, StrLen(cmd) - StrLen(m[0]))
         }
-        LayoutEN()
-        GameSend("{T}")
+        GameSend("{sc014}")
         Sleep(300)
-        GameInput("{Text}" cmd)
+        GameText(cmd)
         if this.items[i].sendNow
             GameInput("{Enter}")
         else if left
@@ -11912,7 +11897,6 @@ class MyBinds {
         }
         this.running := true
         try {
-            LayoutEN()
             open := false
             for st in b.steps {
                 if !Clicker.Active()
@@ -11923,7 +11907,7 @@ class MyBinds {
                     if v = ""
                         continue
                     if !open {
-                        Send("{T}")
+                        Send("{sc014}")
                         Sleep(300)
                     }
                     if !Clicker.Active()
@@ -11939,7 +11923,7 @@ class MyBinds {
                     if v = ""
                         continue
                     if !open {
-                        Send("{T}")
+                        Send("{sc014}")
                         Sleep(300)
                         open := true
                     }
@@ -11948,7 +11932,7 @@ class MyBinds {
                     SendInput("{Text}" v)
                     Sleep(60)
                 case "open":
-                    Send("{T}")
+                    Send("{sc014}")
                     Sleep(300)
                     open := true
                 case "enter":
@@ -13560,62 +13544,62 @@ HS("Команды", ".лид4", "/templeader 4")
 HS("Команды", ".лид3", "/templeader 3")
 HS("Команды", ".лид2", "/templeader 2")
 HS("Команды", ".лид1", "/templeader 1")
-HS("Команды", "/stl", "/settimelocal")
+HS("Команды", "/stl", "/settimelocal ")
 HS("Команды", "/dv", "/delveh")
 HS("Команды", "/vs", "/vehstat")
-HS("Команды", "/auf", "/auncuff")
-HS("Команды", "/acf", "/acuff")
-HS("Команды", "/bc", "/bancheck")
-HS("Команды", "/jc", "/ajailcheck")
-HS("Команды", "/tf", "/tempfamily")
-HS("Команды", "/sm", "/setmaterials")
-HS("Команды", "/tn", "/tempname")
+HS("Команды", "/auf", "/auncuff ")
+HS("Команды", "/acf", "/acuff ")
+HS("Команды", "/bc", "/bancheck ")
+HS("Команды", "/jc", "/ajailcheck ")
+HS("Команды", "/tf", "/tempfamily ")
+HS("Команды", "/sm", "/setmaterials ")
+HS("Команды", "/tn", "/tempname ")
 HS("Команды", "/zzd", "/zzdebug")
 HS("Команды", "/tgzone", "/togglegreenzone")
-HS("Команды", "/mc", "/mutecheck")
-HS("Команды", "/ld", "/lastdriver")
-HS("Команды", "/sk", "/skick")
-HS("Команды", "/k", "/kick")
-HS("Команды", "/aui", "/auninvite")
-HS("Команды", "/aif", "/ainfect")
-HS("Команды", "/tl", "/templeader")
-HS("Команды", "/gc", "/getcar")
+HS("Команды", "/mc", "/mutecheck ")
+HS("Команды", "/ld", "/lastdriver ")
+HS("Команды", "/sk", "/skick ")
+HS("Команды", "/k", "/kick ")
+HS("Команды", "/aui", "/auninvite ")
+HS("Команды", "/aif", "/ainfect ")
+HS("Команды", "/tl", "/templeader ")
+HS("Команды", "/gc", "/getcar ")
 HS("Команды", "/ad", "/admins{enter}")
 HS("Команды", "/p", "/players")
-HS("Команды", "/res", "/rescue")
-HS("Команды", "/sp", "/spec")
-HS("Команды", "/spo", "/specoff {Enter} {F5}")
-HS("Команды", "/kill", "/hp 0{left 2}")
+HS("Команды", "/res", "/rescue ")
+HS("Команды", "/sp", "/spec ")
+HS("Команды", "/spo", "/specoff{Enter}{F5}")
+HS("Команды", "/kill", "/hp  0{Left 2}")
 HS("Команды", "/ch", "/chide")
-HS("Команды", "/sd", "/setdim")
-HS("Команды", "/afk", "/a афк мин{left 4}")
-HS("Команды", "/scd", "/setcardim")
-HS("Команды", "/rst", "/resettempname")
-HS("Команды", "/hard", "/hardban")
-HS("Команды", "/as", "/asms")
-HS("Команды", "/unb", "/unban")
-HS("Команды", "/unj", "/unjail")
+HS("Команды", "/sd", "/setdim ")
+HS("Команды", "/afk", "/a афк  мин{Left 4}")
+HS("Команды", "/scd", "/setcardim ")
+HS("Команды", "/rst", "/resettempname ")
+HS("Команды", "/hard", "/hardban ")
+HS("Команды", "/as", "/asms ")
+HS("Команды", "/unb", "/unban ")
+HS("Команды", "/unj", "/unjail ")
 HS("Команды", "/dvr", "/delvehrange ")
 HS("Команды", "/ob", "/objdl")
 HS("Команды", "/tac", "/toggleachat")
-HS("Команды", "/um", "/unmute")
-HS("Команды", "/aj", "/ajail")
-HS("Команды", "/rsd", "/rsetdim")
-HS("Команды", "/pt", "/pulltrunk")
+HS("Команды", "/um", "/unmute ")
+HS("Команды", "/aj", "/ajail ")
+HS("Команды", "/rsd", "/rsetdim ")
+HS("Команды", "/pt", "/pulltrunk ")
 HS("Команды", "/sc", "/showcheats")
-HS("Команды", "/ae", "/aeject")
-HS("Команды", "/wch", "/warncheck")
+HS("Команды", "/ae", "/aeject ")
+HS("Команды", "/wch", "/warncheck ")
 HS("Команды", "/remsnow", "/removesnowman")
-HS("Команды", "/gb", "/gunban")
-HS("Команды", "/gbch", "/gunbancheck")
-HS("Команды", "/kgg", "/kickgg")
-HS("Команды", "/startft", "/startfamtimer")
-HS("Команды", "/stopft", "/stopfamtimer")
-HS("Команды", "/conft", "/continuefamtimer")
-HS("Команды", "/delft", "/deletefamtimer")
+HS("Команды", "/gb", "/gunban ")
+HS("Команды", "/gbch", "/gunbancheck ")
+HS("Команды", "/kgg", "/kickgg ")
+HS("Команды", "/startft", "/startfamtimer ")
+HS("Команды", "/stopft", "/stopfamtimer ")
+HS("Команды", "/conft", "/continuefamtimer ")
+HS("Команды", "/delft", "/deletefamtimer ")
 HS("Команды", "/listft", "/listfamtimers")
 HS("Команды", "/clearft", "/clearallfamtimer")
-HS("Команды", "/sl", "/speedlimit")
+HS("Команды", "/sl", "/speedlimit ")
 HS("Команды", "/usl", "/unspeedlimit")
 ; HS("Команды", "/gh", "/gh")
 ; HS("Команды", "/mtp", "/mtp")
@@ -13641,26 +13625,26 @@ HS("Команды", "/usl", "/unspeedlimit")
 ; HS("Команды", "/mediaonline", "/mediaonline")
 ; HS("Команды", "/delobj", "/delobj")
 ; HS("Команды", "/yankton", "/yankton")
-HS("Команды", "/rskin", "/resetskin")
-HS("Команды", "/rrskin", "/rresetskin")
-HS("Команды", "/unw", "/unwarn")
-HS("Команды", "/rscd", "/rsetcardim")
-HS("Команды", "/unesc", "/unescort")
-HS("Команды", "/fr", "/freeze")
-HS("Команды", "/rfr", "/rfreeze")
-HS("Команды", "/spwc", "/spawncars")
-HS("Команды", "/spfc", "/spawnfamcars")
-HS("Команды", "/frv", "/freezeveh")
-HS("Команды", "/fmat", "/fmaterials")
-HS("Команды", "/ungb", "/ungunban")
+HS("Команды", "/rskin", "/resetskin ")
+HS("Команды", "/rrskin", "/rresetskin ")
+HS("Команды", "/unw", "/unwarn ")
+HS("Команды", "/rscd", "/rsetcardim ")
+HS("Команды", "/unesc", "/unescort ")
+HS("Команды", "/fr", "/freeze ")
+HS("Команды", "/rfr", "/rfreeze ")
+HS("Команды", "/spwc", "/spawncars ")
+HS("Команды", "/spfc", "/spawnfamcars ")
+HS("Команды", "/frv", "/freezeveh ")
+HS("Команды", "/fmat", "/fmaterials ")
+HS("Команды", "/ungb", "/ungunban ")
 HS("Команды", "/market", "/marketplace")
-HS("Команды", "/racf", "/racuff")
-HS("Команды", "/glic", "/givelic")
+HS("Команды", "/racf", "/racuff ")
+HS("Команды", "/glic", "/givelic ")
 HS("Команды", "/fc", "/fixcar")
-HS("Команды", "/rfrv", "/rfreezeveh")
-HS("Команды", "/faui", "/afuninvite")
+HS("Команды", "/rfrv", "/rfreezeveh ")
+HS("Команды", "/faui", "/afuninvite ")
 HS("Команды", "/gtch", "/gettopcheaters")
-HS("Команды", "/fk", "/fkick")
+HS("Команды", "/fk", "/fkick ")
 ; HS("Команды", "/fuel", "/fuel")
 ; HS("Команды", "/rgh", "/rgh")
 ; HS("Команды", "/skin", "/skin")
@@ -14024,37 +14008,37 @@ HS("Боевой пропуск и обновления", ".янкт", "Если
 HS("Боевой пропуск и обновления", ".янкт2", "Я не могу помочь Вам, так как Вы на Квесте в Янктоне. Если я что-либо с Вами сделаю, сбросится квест.")
 
 
-HS("Наказания", ".нрд", "/ajail 15 NRD{Left 7}")
-HS("Наказания", ".нрд30", "/ajail 30 NRD{Left 7}")
-HS("Наказания", ".нрд45", "/ajail 45 NRD{Left 7}")
-HS("Наказания", ".нрд60", "/ajail 60 NRD{Left 7}")
-HS("Наказания", ".нрд90", "/ajail 90 NRD{Left 7}")
-HS("Наказания", ".нрп", "/ajail 15 nonRP Поведение{Left 19}")
-HS("Наказания", ".нрп30", "/ajail 30 nonRP Поведение{Left 19}")
-HS("Наказания", ".нрп45", "/ajail 45 nonRP Поведение{Left 19}")
-HS("Наказания", ".нрп60", "/ajail 60 nonRP Поведение{Left 19}")
-HS("Наказания", ".нрп90", "/ajail 90 nonRP Поведение{Left 19}")
-HS("Наказания", ".дб", "/ajail 30 DB{Left 6}")
-HS("Наказания", ".дб45", "/ajail 45 DB{Left 6}")
-HS("Наказания", ".дб60", "/ajail 60 DB{Left 6}")
-HS("Наказания", ".дб75", "/ajail 75 DB{Left 6}")
-HS("Наказания", ".дб90", "/ajail 90 DB{Left 6}")
-HS("Наказания", ".дм", "/gunban 5 DM{Left 5}")
-HS("Наказания", ".дм120", "/ajail 120 DM{Left 7}")
-HS("Наказания", ".пг", "/ajail 35 PG{Left 6}")
-HS("Наказания", ".пг60", "/ajail 60 PG{Left 6}")
-HS("Наказания", ".пг75", "/ajail 75 PG{Left 6}")
-HS("Наказания", ".пг90", "/ajail 90 PG{Left 6}")
-HS("Наказания", ".оск", "/ajail 15 OOC Оскорбление.{Left 20}")
-HS("Наказания", ".ooc", "/mute 90 OOC in IC.{Left 14}")
-HS("Наказания", ".мзз", "/mute 30 Музыка в ЗЗ{Left 15}")
-HS("Наказания", ".мзз60", "/mute 60 Музыка в ЗЗ{Left 15}")
-HS("Наказания", ".тон", "/mute 30 ПО для изменения тональности голоса.{Left 40}")
-HS("Наказания", ".смник", "/ajail 720 До смены ника{Left 18}")
-HS("Наказания", ".смпол", "/ajail 720 До смены внешности{Left 48}")
-HS("Наказания", ".читс", "/hardban 9999 Cheat{Left 11}")
-HS("Наказания", ".уход", "/warn Уход от RP{Left 11}")
-HS("Наказания", ".уходб", "/hardban 4 Уход от RP{Left 13}")
+HS("Наказания", ".нрд", "/ajail  15 NRD{Left 7}")
+HS("Наказания", ".нрд30", "/ajail  30 NRD{Left 7}")
+HS("Наказания", ".нрд45", "/ajail  45 NRD{Left 7}")
+HS("Наказания", ".нрд60", "/ajail  60 NRD{Left 7}")
+HS("Наказания", ".нрд90", "/ajail  90 NRD{Left 7}")
+HS("Наказания", ".нрп", "/ajail  15 nonRP Поведение{Left 19}")
+HS("Наказания", ".нрп30", "/ajail  30 nonRP Поведение{Left 19}")
+HS("Наказания", ".нрп45", "/ajail  45 nonRP Поведение{Left 19}")
+HS("Наказания", ".нрп60", "/ajail  60 nonRP Поведение{Left 19}")
+HS("Наказания", ".нрп90", "/ajail  90 nonRP Поведение{Left 19}")
+HS("Наказания", ".дб", "/ajail  30 DB{Left 6}")
+HS("Наказания", ".дб45", "/ajail  45 DB{Left 6}")
+HS("Наказания", ".дб60", "/ajail  60 DB{Left 6}")
+HS("Наказания", ".дб75", "/ajail  75 DB{Left 6}")
+HS("Наказания", ".дб90", "/ajail  90 DB{Left 6}")
+HS("Наказания", ".дм", "/gunban  5 DM{Left 5}")
+HS("Наказания", ".дм120", "/ajail  120 DM{Left 7}")
+HS("Наказания", ".пг", "/ajail  35 PG{Left 6}")
+HS("Наказания", ".пг60", "/ajail  60 PG{Left 6}")
+HS("Наказания", ".пг75", "/ajail  75 PG{Left 6}")
+HS("Наказания", ".пг90", "/ajail  90 PG{Left 6}")
+HS("Наказания", ".оск", "/ajail  15 OOC Оскорбление.{Left 20}")
+HS("Наказания", ".ooc", "/mute  90 OOC in IC.{Left 14}")
+HS("Наказания", ".мзз", "/mute  30 Музыка в ЗЗ{Left 15}")
+HS("Наказания", ".мзз60", "/mute  60 Музыка в ЗЗ{Left 15}")
+HS("Наказания", ".тон", "/mute  30 ПО для изменения тональности голоса.{Left 40}")
+HS("Наказания", ".смник", "/ajail  720 До смены ника{Left 18}")
+HS("Наказания", ".смпол", "/ajail  720 До смены внешности{Left 23}")
+HS("Наказания", ".читс", "/hardban  9999 Cheat{Left 11}")
+HS("Наказания", ".уход", "/warn  Уход от RP{Left 11}")
+HS("Наказания", ".уходб", "/hardban  4 Уход от RP{Left 13}")
 
 Cfg.Load()
 SetupTray()
