@@ -4,7 +4,7 @@
 #UseHook
 
 SetWorkingDir(A_ScriptDir)
-APP_VERSION := "1.4.1"
+APP_VERSION := "1.4.2"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -6259,7 +6259,7 @@ class Winter {
             for layer in layers {
                 r := layer.rect
                 palette := (r.x < side && r.ctrl != Settings.sideCard) ? menuColors : (r.y >= footerY ? barColors : colors)
-                if r.ctrl = Settings.gridc || r.ctrl = Settings.hs || r.ctrl = PgoPage.cv
+                if r.ctrl = Settings.gridc || r.ctrl = Settings.hs || r.ctrl = PgoPage.cv || r.ctrl = TrgPage.cv || r.ctrl = ThemePage.cv
                     palette := hoverColors
                 if palette != activeColors {
                     DllCall("gdiplus\GdipSetImageAttributesRemapTable", "Ptr", attr, "Int", 1, "Int", 1,
@@ -8332,7 +8332,7 @@ class TrgPage {
         this.q.Redraw()
     }
 
-    static Draw() {
+    static Draw(deferPaint := false) {
         this.cv.GetPos(, , &pw, &ph)
         st := {}
         if this.sec = "" {
@@ -8359,7 +8359,7 @@ class TrgPage {
         hb := Gfx.TrgBitmap(pw, ph, st)
         this.off := st.off
         this.st := st
-        Gfx.SetImage(this.cv, hb)
+        Gfx.SetImage(this.cv, hb, deferPaint && Winter.enabled)
     }
 
     static At() {
@@ -8398,7 +8398,7 @@ class TrgPage {
             this.hotChip := 0
             this.hotStar := false
             this.hotKey := ""
-            this.Draw()
+            this.Draw(true)
         }
     }
 
@@ -8411,7 +8411,7 @@ class TrgPage {
         this.hot := (a[2] = "chip") ? 0 : a[1]
         this.hotChip := (a[2] = "chip") ? a[1] : 0
         this.hotStar := (a[2] = "star")
-        this.Draw()
+        this.Draw(true)
     }
 
 
@@ -10525,13 +10525,13 @@ class ThemePage {
         this.Refresh()
     }
 
-    static Draw() {
+    static Draw(deferPaint := false) {
         this.cv.GetPos(, , &pw, &ph)
         st := {list: this.list, active: Th.id, off: this.off, hot: this.hot, hotDel: this.hotDel, hotEdit: this.hotEdit, hotFav: this.hotFav, sel: this.sel}
         hb := Gfx.ThemesBitmap(pw, ph, st)
         this.off := st.off
         this.st := st
-        Gfx.SetImage(this.cv, hb)
+        Gfx.SetImage(this.cv, hb, deferPaint && Winter.enabled)
     }
 
     static At() {
@@ -10559,7 +10559,7 @@ class ThemePage {
             this.hotEdit := 0
             this.hotFav := 0
             this.hotKey := ""
-            this.Draw()
+            this.Draw(true)
         }
     }
 
@@ -10573,7 +10573,7 @@ class ThemePage {
         this.hotDel := (a[2] = "del") ? a[1] : 0
         this.hotEdit := (a[2] = "edit") ? a[1] : 0
         this.hotFav := (a[2] = "fav") ? a[1] : 0
-        this.Draw()
+        this.Draw(true)
     }
 
     static CvClick() {
@@ -11750,18 +11750,23 @@ class MyBinds {
             temp := this.File ".tmp"
             if FileExist(temp)
                 FileDelete(temp)
-            IniWrite(this.items.Length, temp, "Binds", "Count")
-            for i, b in this.items {
-                IniWrite(b.name, temp, "Binds", "Name" i)
-                IniWrite(b.key, temp, "Binds", "Key" i)
-                IniWrite(b.on ? 1 : 0, temp, "Binds", "On" i)
-                IniWrite(b.report ? 1 : 0, temp, "Binds", "Report" i)
-                s := ""
-                for st in b.steps
-                    s .= (s = "" ? "" : "`n") st.t "|" st.v
-                IniWrite(this.Enc(s), temp, "Binds", "Steps" i)
+            if !this.items.Length {
+                if FileExist(this.File)
+                    FileDelete(this.File)
+            } else {
+                IniWrite(this.items.Length, temp, "Binds", "Count")
+                for i, b in this.items {
+                    IniWrite(b.name, temp, "Binds", "Name" i)
+                    IniWrite(b.key, temp, "Binds", "Key" i)
+                    IniWrite(b.on ? 1 : 0, temp, "Binds", "On" i)
+                    IniWrite(b.report ? 1 : 0, temp, "Binds", "Report" i)
+                    s := ""
+                    for st in b.steps
+                        s .= (s = "" ? "" : "`n") st.t "|" st.v
+                    IniWrite(this.Enc(s), temp, "Binds", "Steps" i)
+                }
+                FileMove(temp, this.File, 1)
             }
-            FileMove(temp, this.File, 1)
             this.dirty := false
         } catch as err {
             Toast("Не удалось сохранить мои бинды: " err.Message)
@@ -13552,7 +13557,13 @@ HS("Команды", "/acf", "/acuff ")
 HS("Команды", "/bc", "/bancheck ")
 HS("Команды", "/jc", "/ajailcheck ")
 HS("Команды", "/tf", "/tempfamily ")
-HS("Команды", "/sm", "/setmaterials ")
+HS("Команды", "/setmat", "/setmaterials ")
+HS("Команды", "/sm", "/sendmark ")
+HS("Команды", "/ajcomp", "/ajailcompens ")
+HS("Команды", "/jc2", "/checkjailcompens ")
+HS("Команды", "/inv", "/inventory ")
+HS("Команды", "/lead", "/leaders")
+HS("Команды", "/gt", "/get_buffs ")
 HS("Команды", "/tn", "/tempname ")
 HS("Команды", "/zzd", "/zzdebug")
 HS("Команды", "/tgzone", "/togglegreenzone")
@@ -13617,7 +13628,6 @@ HS("Команды", "/usl", "/unspeedlimit")
 ; HS("Команды", "/rmtp", "/rmtp")
 ; HS("Команды", "/aveh", "/aveh")
 ; HS("Команды", "/mute", "/mute")
-; HS("Команды", "/inv", "/inv")
 ; HS("Команды", "/tph", "/tph")
 ; HS("Команды", "/tpatm", "/tpatm")
 ; HS("Команды", "/ctp", "/ctp")
@@ -13640,7 +13650,7 @@ HS("Команды", "/ungb", "/ungunban ")
 HS("Команды", "/market", "/marketplace")
 HS("Команды", "/racf", "/racuff ")
 HS("Команды", "/glic", "/givelic ")
-HS("Команды", "/fc", "/fixcar")
+HS("Команды", "/fc", "/fixcar ")
 HS("Команды", "/rfrv", "/rfreezeveh ")
 HS("Команды", "/faui", "/afuninvite ")
 HS("Команды", "/gtch", "/gettopcheaters")
@@ -13923,7 +13933,7 @@ HS("Справка по игре", ".хп", "Перезайдите в игру 
 HS("Справка по игре", ".цех", "Функциональное мероприятие для криминальных и государственных организаций. Проходит дважды в день с перерывом в 8 часов - в 14:45 и 22:45. Цель мероприятия - захват контрольных точек `"цехов`". Мероприятие проходит в гетто.")
 HS("Справка по игре", ".чер", "Червей можно выкопать на любой зоне рыбалки с помощью лопаты. Шанс выпадения червя очень мал. Лопату можно приобрести на рынке у NPC.")
 HS("Справка по игре", ".камера", "Камеры могут быть уничтожены игроками, состоящими в бандах с 14:00 до 01:00. Для старта взлома необходимо найти участок с установленными камерами, имея в инвентаре предмет `"Кусачки`" и `"Отвертка`". Для взлома камеры нужен друг.")
-HS("Справка по игре", ".маркет", "Информацию о механике маркетплейса вы можете найти тут https://wiki.majestic-rp.ru/post/marketplejs")
+HS("Справка по игре", ".маркетплейс", "Информацию о механике маркетплейса вы можете найти тут https://wiki.majestic-rp.ru/post/marketplejs")
 HS("Справка по игре", ".даль", "Информацию о работе дальнобойщика вы можете найти тут https://wiki.majestic-rp.ru/post/dalnobojshik")
 HS("Справка по игре", ".рыбак", "Информацию о механике рыбалки вы можете найти тут https://wiki.majestic-rp.ru/post/rybak")
 HS("Справка по игре", ".гриб", "Информацию о работе грибника вы можете найти тут https://wiki.majestic-rp.ru/post/gribnik")
