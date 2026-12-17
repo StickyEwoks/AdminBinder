@@ -1,10 +1,10 @@
-
+﻿
 #Requires AutoHotkey v2.0
 #SingleInstance Force
 #UseHook
 
 SetWorkingDir(A_ScriptDir)
-APP_VERSION := "1.3.0"
+APP_VERSION := "1.4.0"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -163,7 +163,7 @@ class Updater {
             UI.Dark(notes.edit)
             UI.Label(g, 26, 451, 648, 24, "Нажмите «Обновить»: биндер скачает новую версию и перезапустится.", Th.s.dim, "s10 norm", Th.s.card)
             UI.Btn(g, 26, 486, 316, 40, "Позже", () => Updater.CloseCurrent(), "g", Th.c.card)
-            UI.Btn(g, 350, 486, 324, 40, "Обновить", () => Updater.Install(tag, url), "p", Th.c.card)
+            UI.Btn(g, 350, 486, 324, 40, "Обновить", () => Updater.Install(tag, url), "io", Th.c.card)
         } else {
             UI.Label(g, 546, 148, 128, 24, "Версия актуальна", Th.s.dim2, "s9 norm", Th.s.card)
             UI.Btn(g, 26, 179, 648, 40, "Отлично", () => Updater.CloseCurrent(), "g", Th.c.card)
@@ -258,7 +258,7 @@ class Updater {
                     lines.Push("• " line)
             }
         }
-        out := complete ? "" : "Не удалось загрузить весь список релизов. Ниже — доступные изменения.`r`n`r`n"
+        out := complete ? "" : "Не удалось загрузить весь список релизов. Ниже - доступные изменения.`r`n`r`n"
         if !lines.Length
             return out "Описание изменений не опубликовано."
         for i, line in lines
@@ -324,7 +324,7 @@ class Updater {
                 req.SetRequestHeader("User-Agent", "MJBinder")
                 req.Send()
                 if req.Status != 200
-                    throw Error("GitHub API вернул код " apiStatus ", страница релиза — " req.Status)
+                    throw Error("GitHub API вернул код " apiStatus ", страница релиза - " req.Status)
                 tag := this.TagFromReleaseUrl(req.Option(1))
                 url := "https://github.com/StickyEwoks/AdminBinder/releases/download/" tag "/MJBinder.ahk"
                 release := Map("tag_name", tag, "body", "")
@@ -1182,10 +1182,13 @@ class UI {
         return SubStr(opts, 1, m.Pos - 1) "s" Max(8, Round(m[1] * k)) SubStr(opts, m.Pos + m.Len)
     }
 
-    static Label(g, x, y, w, h, text, color := Th.s.hi, opts := "s11 norm", bg := "") {
+    static Label(g, x, y, w, h, text, color := Th.s.hi, opts := "s11 norm", bg := "", snow := true) {
         this.Font_(g, opts, color)
         bg := (bg = "") ? this.BG : bg
-        return g.Add("Text", Format("x{} y{} w{} h{} +0x200 Background{}", x, y, w, h, bg), text)
+        c := g.Add("Text", Format("x{} y{} w{} h{} +0x200 Background{}", x, y, w, h, bg), text)
+        if snow && g = Settings.g && (bg = Th.s.card || bg = Th.s.bg || bg = Th.s.bar)
+            Winter.labels.Push({ctrl: c, color: Integer("0x" color)})
+        return c
     }
 
     static backs := [], fronts := []
@@ -1237,9 +1240,11 @@ class UI {
 
     static CardT := Map(), CardR := Map()
 
-    static Card(g, x, y, w, h, title := "", right := "") {
+    static Card(g, x, y, w, h, title := "", right := "", snow := true) {
         c := g.Add("Text", Format("x{} y{} w{} h{} +0xE", x, y, w, h), "")
         this.CardT[c.Hwnd] := title
+        if snow && g = Settings.g
+            Winter.cards.Push(c)
         this.CardR[c.Hwnd] := right
         this.ToBack(c)
         this.CardDraw(c)
@@ -1516,7 +1521,7 @@ class UI {
 
     static Pretty(key) {
         if key = ""
-            return "—"
+            return "-"
         s := ""
         while key != "" {
             ch := SubStr(key, 1, 1)
@@ -1760,13 +1765,24 @@ class Gfx {
 
     static Px(n, dpi := A_ScreenDPI) => Round(n * dpi / 96)
 
-    static SetImage(c, hbm) {
+    static SetImage(c, hbm, deferPaint := false) {
         if !hbm
             return
         h := c.Hwnd
+        try this.DisplayBitmap(h, hbm, deferPaint)
+        finally {
+            ; STM_SETIMAGE may retain a private copy of a bitmap with alpha.
+            ; In that case the next swap returns the copy, never our original.
+            retained := DllCall("SendMessageW", "Ptr", h, "UInt", 0x173, "Ptr", 0, "Ptr", 0, "Ptr")
+            if retained != hbm
+                DllCall("DeleteObject", "Ptr", hbm)
+        }
+    }
+
+    static DisplayBitmap(h, hbm, deferPaint) {
         if !(DllCall("GetWindowLongPtrW", "Ptr", h, "Int", -16, "Ptr") & 0x10000000) {
             old := DllCall("SendMessageW", "Ptr", h, "UInt", 0x172, "Ptr", 0, "Ptr", hbm, "Ptr")
-            if old
+            if old && old != hbm
                 DllCall("DeleteObject", "Ptr", old)
             return
         }
@@ -1776,6 +1792,14 @@ class Gfx {
         DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 0, "Ptr", 0)
         old := DllCall("SendMessageW", "Ptr", h, "UInt", 0x172, "Ptr", 0, "Ptr", hbm, "Ptr")
         DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
+        ; On hover, keep the previous composite visible until the snow timer
+        ; presents the new bitmap with flakes. Never blit the bare background.
+        if deferPaint {
+            DllCall("ValidateRect", "Ptr", h, "Ptr", 0)
+            if old && old != hbm
+                DllCall("DeleteObject", "Ptr", old)
+            return
+        }
         hdc := DllCall("GetDC", "Ptr", h, "Ptr")
         mdc := DllCall("CreateCompatibleDC", "Ptr", hdc, "Ptr")
         prev := DllCall("SelectObject", "Ptr", mdc, "Ptr", hbm, "Ptr")
@@ -1783,7 +1807,7 @@ class Gfx {
         DllCall("SelectObject", "Ptr", mdc, "Ptr", prev)
         DllCall("DeleteDC", "Ptr", mdc)
         DllCall("ReleaseDC", "Ptr", h, "Ptr", hdc)
-        if old
+        if old && old != hbm
             DllCall("DeleteObject", "Ptr", old)
     }
 
@@ -2430,7 +2454,7 @@ class Gfx {
         }
         parts := []
         if txt = ""
-            parts.Push("—")
+            parts.Push("-")
         else {
             for t in StrSplit(txt, "+") {
                 if t != ""
@@ -2789,7 +2813,7 @@ class Gfx {
             this.FillRR(gr, 16 * s, by, Max(tw * pct, 8 * s), 8 * s, 4 * s, (pct >= 1) ? 0xFF3FB950 : Th.c.acc)
         this.TextAtY(gr, this.F(cx, 12), "Меню", 16 * s, 83 * s, 24 * s, Th.c.dim)
         fb := this.F(cx, 12, true)
-        kt := (key = "") ? "—" : key
+        kt := (key = "") ? "-" : key
         kw := Max(46 * s, this.TextSize(gr, fb, kt)[1] + 24 * s)
         this.Cap(cx, 57 * s, 84 * s, kw, 22 * s, kt, fb)
     }
@@ -3484,9 +3508,7 @@ class Gfx {
         this.StrokeRR(gr, x2 + 8.5 * s, cy + 25.5 * s, cwid - 17 * s, 12 * s - 1, 5 * s, pal.line, 1)
         this.TextIn(gr, f8, "Отмена", x2 + 8 * s, cy + 25 * s, cwid - 16 * s, 12 * s, pal.txt2)
 
-        this.TextAtY(gr, f75, "Изменения применяются после сохранения", c0, y + h - fh, fh, pal.dim2)
-        this.FillRR(gr, x + w - 14 * s - 56 * s, y + h - fh + 3.5 * s, 56 * s, 11 * s, 4 * s, pal.acc)
-        this.TextIn(gr, f75, "Сохранить", x + w - 14 * s - 56 * s, y + h - fh + 3.5 * s, 56 * s, 11 * s, pal.onacc)
+        this.TextAtY(gr, f75, "Изменения сохраняются автоматически", c0, y + h - fh, fh, pal.dim2)
 
         this.StrokeRR(gr, x + 0.5, y + 0.5, w - 1, h - 1, r, pal.line, 1)
     }
@@ -3589,7 +3611,7 @@ class Gfx {
         ft := this.F(cx, 12)
         if st.items.Length = 0 {
             st.off := 0
-            this.TextAtY(gr, ft, "Нет команд — нажми «Изменить», чтобы добавить", 2 * s, 0, 28 * s, Th.c.dim2)
+            this.TextAtY(gr, ft, "Нет команд - нажми «Изменить», чтобы добавить", 2 * s, 0, 28 * s, Th.c.dim2)
             return
         }
         gap := 8 * s
@@ -5818,14 +5840,14 @@ PopupPages() {
     ]}
     p["events"] := {title: "Мероприятия", ic: "ev", items: [
         {ic: "search", tx: "Прятки", fn: () => RunEvent(EventDefs()[1].lines)},
-        {ic: "msg", tx: "Дерби — объявление", fn: () => RunEvent(EventDefs()[2].lines)},
-        {ic: "msg", tx: "Вышибалы — объявление", fn: () => RunEvent(EventDefs()[3].lines)},
+        {ic: "msg", tx: "Дерби - объявление", fn: () => RunEvent(EventDefs()[2].lines)},
+        {ic: "msg", tx: "Вышибалы - объявление", fn: () => RunEvent(EventDefs()[3].lines)},
         {ic: "msg", tx: "Анекдоты", fn: () => RunEvent(EventDefs()[4].lines)},
         {ic: "eye", tx: "Экстрасенсы", fn: () => RunEvent(EventDefs()[5].lines)},
-        {ic: "pin", tx: "Стрелы — ТП-серия", hint: k(4), fn: () => Act_Strel()},
-        {ic: "pin", tx: "Дерби — ТП-серия", hint: k(6), fn: () => Act_Derb()},
-        {ic: "pin", tx: "Вышибалы — ТП-серия", hint: k(7), fn: () => Act_Vb()},
-        {ic: "pin", tx: "AR — ТП-серия", hint: k(5), fn: () => Act_AR()}
+        {ic: "pin", tx: "Стрелы - ТП-серия", hint: k(4), fn: () => Act_Strel()},
+        {ic: "pin", tx: "Дерби - ТП-серия", hint: k(6), fn: () => Act_Derb()},
+        {ic: "pin", tx: "Вышибалы - ТП-серия", hint: k(7), fn: () => Act_Vb()},
+        {ic: "pin", tx: "AR - ТП-серия", hint: k(5), fn: () => Act_AR()}
     ]}
     p["fam"] := {title: "Фам-таймеры", ic: "user", items: [
         {ic: "play", tx: "/startfamtimer", hint: k(10), fn: () => Act_FamStart()},
@@ -5940,7 +5962,7 @@ class Popup {
 
         foot := g.Add("Text", Format("x0 y{} w{} h{} +0xE", this.HEAD_H + bodyH, W, this.FOOT_H), "")
         foot.GetPos(, , &fw, &fh)
-        ftxt := sub ? "Esc — закрыть  •  Backspace — назад  •  цифры" : "Esc — закрыть  •  цифры 1–9, 0 — быстрый выбор"
+        ftxt := sub ? "Esc - закрыть  •  Backspace - назад  •  цифры" : "Esc - закрыть  •  цифры 1–9, 0 - быстрый выбор"
         Gfx.SetImage(foot, Gfx.PopFootBitmap(fw, fh, ftxt))
 
         UI.Frame(g)
@@ -6058,8 +6080,346 @@ class Popup {
 
 
 
+class Winter {
+    static enabled := true, background := 0, card := 75
+    static count := 144, speed := 100, fallTime := 0, lastFrame := 0
+    static garland := 2
+    static presets := Map("count", [48, 144, 264], "speed", [50, 100, 150], "garland", [1, 2, 3])
+
+    static Nearest(key, value) {
+        choices := this.presets[key]
+        best := 2
+        for i, candidate in choices
+            if Abs(candidate - value) < Abs(choices[best] - value)
+                best := i
+        return best
+    }
+
+    static Load() {
+        this.enabled := !!ReadInt("Winter", "Enabled", 1)
+        this.garland := this.Nearest("garland", ReadInt("Winter", "GarlandMode", 2))
+        this.count := this.presets["count"][this.Nearest("count", ReadInt("Winter", "Count", 144))]
+        this.speed := this.presets["speed"][this.Nearest("speed", ReadInt("Winter", "Speed", 100))]
+        this.background := Max(0, Min(100, ReadInt("Winter", "BackgroundTransparency", 0)))
+        this.card := Max(0, Min(100, ReadInt("Winter", "CardTransparency", 75)))
+    }
+
+    static Save() {
+        try {
+            IniWrite(this.enabled, INI_FILE, "Winter", "Enabled")
+            IniWrite(this.garland, INI_FILE, "Winter", "GarlandMode")
+            IniWrite(this.count, INI_FILE, "Winter", "Count")
+            IniWrite(this.speed, INI_FILE, "Winter", "Speed")
+        } catch {
+            Toast("Не удалось сохранить настройки снега")
+        }
+    }
+
+    static cards := [], labels := []
+    static flakes := [], timer := ObjBindMethod(Winter, "Tick")
+    static ResizeFlakes() {
+        if this.flakes.Length > this.count
+            this.flakes.Length := this.count
+        while this.flakes.Length < this.count {
+            z := Random(0.0, 1.0)
+            this.flakes.Push({x: Random(0, Settings.W - 1), y: Random(0, Settings.H - 1), phase: Random(0.0, 6.28),
+                speed: 17 + z * 32, r: 0.8 + z * 1.6, alpha: Round(64 + z * 130)})
+        }
+    }
+
+    static Start() {
+        this.ResizeFlakes()
+        this.lastFrame := 0
+        this.Tick()
+        SetTimer(this.timer, this.enabled ? 40 : 0)
+    }
+
+    static Tick() {
+        g := Settings.g
+        if !g || !DllCall("IsWindowVisible", "Ptr", g.Hwnd) || DllCall("IsIconic", "Ptr", g.Hwnd)
+            return
+        ; Keep the source bitmaps alive until this frame has been copied.
+        previous := A_IsCritical
+        Critical()
+        try this.RenderFrame()
+        finally Critical(previous)
+    }
+
+    static RenderFrame() {
+        t := A_TickCount / 1000
+        ; Integrate only new time so changing speed never jumps the flakes.
+        if this.enabled && this.lastFrame
+            this.fallTime += Max(0, Min(0.15, t - this.lastFrame)) * this.speed / 100
+        this.lastFrame := t
+        Gfx.SetImage(Settings.chrome[1], Gfx.Render(Settings.W, Settings.HEADH,
+            (cx) => Winter.Draw(cx, t, true), Th.c.bar))
+        regions := []
+        frame := Gfx.Render(Settings.W, Settings.H - Settings.HEADH,
+            (cx) => Winter.Body(cx, t, regions))
+        if frame {
+            if this.enabled
+                this.Present(frame, regions)
+            Gfx.SetImage(Settings.snowBg, frame)
+        }
+    }
+
+    static Region(c) {
+        c.GetPos(&x, &y, &w, &h)
+        return {ctrl: c, x: Gfx.Px(x), y: Gfx.Px(y - Settings.HEADH), w: Gfx.Px(w), h: Gfx.Px(h)}
+    }
+
+    ; Reuse the current animation time. Update the backing bitmap before the
+    ; page is exposed, leaving the title bar and the rest of the sidebar alone.
+    static UpdatePage(buttons, rc, changed := 0) {
+        bg := Settings.snowBg.Hwnd
+        x := NumGet(rc, 0, "Int")
+        y := NumGet(rc, 4, "Int") - Gfx.Px(Settings.HEADH)
+        w := NumGet(rc, 8, "Int") - x
+        h := NumGet(rc, 12, "Int") - NumGet(rc, 4, "Int")
+        retained := DllCall("SendMessageW", "Ptr", bg, "UInt", 0x173, "Ptr", 0, "Ptr", 0, "Ptr")
+        regions := []
+        t := this.lastFrame
+        ; Category titles are separate controls above the content rectangle.
+        top := changed ? Gfx.Px(54) - Gfx.Px(Settings.HEADH) : y
+        frame := Gfx.Render(Settings.W, Settings.H - Settings.HEADH,
+            (cx) => Winter.Body(cx, t, regions, buttons, top))
+        if !frame
+            return
+        try {
+            if retained {
+                src := DllCall("CreateCompatibleDC", "Ptr", 0, "Ptr")
+                dst := DllCall("CreateCompatibleDC", "Ptr", 0, "Ptr")
+                a := DllCall("SelectObject", "Ptr", src, "Ptr", frame, "Ptr")
+                b := DllCall("SelectObject", "Ptr", dst, "Ptr", retained, "Ptr")
+                DllCall("BitBlt", "Ptr", dst, "Int", x, "Int", y, "Int", w,
+                    "Int", h, "Ptr", src, "Int", x, "Int", y, "UInt", 0xCC0020)
+                DllCall("SelectObject", "Ptr", dst, "Ptr", b)
+                DllCall("SelectObject", "Ptr", src, "Ptr", a)
+                DllCall("DeleteDC", "Ptr", dst)
+                DllCall("DeleteDC", "Ptr", src)
+            }
+            if changed {
+                for ctrl in changed {
+                    if ctrl.Visible
+                        DllCall("RedrawWindow", "Ptr", ctrl.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x101)
+                }
+            }
+            DllCall("RedrawWindow", "Ptr", Settings.g.Hwnd, "Ptr", rc, "Ptr", 0, "UInt", 0x181)
+            if this.enabled
+                this.Present(frame, regions, top, y + h)
+        } finally DllCall("DeleteObject", "Ptr", frame)
+    }
+
+    static Body(cx, t, regions, buttons := 0, top := 0) {
+        ; Preserve the theme's exact fills below the snow. Redraw foreground details above it.
+        side := Gfx.Px(Settings.SIDE)
+        footerY := Gfx.Px(Settings.H - Settings.HEADH - Settings.STRIP)
+        Gfx.Rect(cx.gr, 0, 0, side, cx.h, Th.c.side)
+        Gfx.Rect(cx.gr, side, footerY, cx.w - side, cx.h - footerY, Th.c.bar)
+        layers := []
+        colors := Buffer(16)
+        bgAlpha := Round(255 * this.background / 100) << 24
+        cardAlpha := Round(255 * this.card / 100) << 24
+        NumPut("UInt", Th.c.bg, "UInt", (Th.c.bg & 0xFFFFFF) | bgAlpha,
+            "UInt", Th.c.card, "UInt", (Th.c.card & 0xFFFFFF) | cardAlpha, colors)
+        attr := 0
+        DllCall("gdiplus\GdipCreateImageAttributes", "Ptr*", &attr)
+        try {
+            DllCall("gdiplus\GdipSetImageAttributesRemapTable", "Ptr", attr, "Int", 1, "Int", 1, "UInt", 2, "Ptr", colors)
+            for c in (this.enabled ? this.cards : []) {
+                if !c || !c.Visible
+                    continue
+                r := this.Region(c)
+                if r.y + r.h <= top || (buttons && r.x < side && !buttons.Has(c.Hwnd))
+                    continue
+                hb := DllCall("SendMessageW", "Ptr", c.Hwnd, "UInt", 0x173, "Ptr", 0, "Ptr", 0, "Ptr")
+                img := 0
+                if !hb || DllCall("gdiplus\GdipCreateBitmapFromHBITMAP", "Ptr", hb, "Ptr", 0, "Ptr*", &img)
+                    continue
+                layers.Push({img: img, rect: r})
+                regions.Push(r)
+                DllCall("gdiplus\GdipDrawImageRectI", "Ptr", cx.gr, "Ptr", img,
+                    "Int", r.x, "Int", r.y, "Int", r.w, "Int", r.h)
+            }
+            this.Draw(cx, t, false)
+            ; Attenuate open space separately. Each bitmap handles its own fills below.
+            if this.enabled && bgAlpha {
+                for layer in layers {
+                    r := layer.rect
+                    DllCall("gdiplus\GdipSetClipRectI", "Ptr", cx.gr, "Int", r.x, "Int", r.y,
+                        "Int", r.w, "Int", r.h, "Int", 4)
+                }
+                Gfx.Rect(cx.gr, 0, 0, side, cx.h, (Th.c.side & 0xFFFFFF) | bgAlpha)
+                Gfx.Rect(cx.gr, side, 0, cx.w - side, footerY, (Th.c.bg & 0xFFFFFF) | bgAlpha)
+                Gfx.Rect(cx.gr, side, footerY, cx.w - side, cx.h - footerY, (Th.c.bar & 0xFFFFFF) | bgAlpha)
+                DllCall("gdiplus\GdipResetClip", "Ptr", cx.gr)
+            }
+            if Settings.cur = "set" || Settings.cur = "ev" || Settings.cur = "iss" || Settings.cur = "clicker" || (Settings.cur = "themes" && ThemePage.sub = "animations") {
+                fh := (Settings.STRIP - 1) * cx.s
+                hint := Settings.cur = "iss" ? "Пауза и клавиша сохраняются автоматически. Команды - по кнопке." : "Изменения сохраняются автоматически"
+                Gfx.TextAtY(cx.gr, cx.fs, hint, 221 * cx.s, cx.h - fh, fh, Th.c.dim)
+            }
+            ; Only the flat fills of navigation buttons let flakes through.
+            menuColors := Buffer(24)
+            for i, fill in [Th.c.side, Th.c.sel, Th.c.hov]
+                NumPut("UInt", fill, "UInt", (fill & 0xFFFFFF) | bgAlpha, menuColors, (i - 1) * 8)
+            barColors := Buffer(8)
+            NumPut("UInt", Th.c.bar, "UInt", (Th.c.bar & 0xFFFFFF) | bgAlpha, barColors)
+            hoverColors := Buffer(24)
+            NumPut("UInt", Th.c.bg, "UInt", (Th.c.bg & 0xFFFFFF) | bgAlpha,
+                "UInt", Th.c.card, "UInt", (Th.c.card & 0xFFFFFF) | cardAlpha,
+                "UInt", Th.c.field, "UInt", (Th.c.field & 0xFFFFFF) | cardAlpha, hoverColors)
+            activeColors := colors
+            for layer in layers {
+                r := layer.rect
+                palette := (r.x < side && r.ctrl != Settings.sideCard) ? menuColors : (r.y >= footerY ? barColors : colors)
+                if r.ctrl = Settings.gridc || r.ctrl = Settings.hs || r.ctrl = PgoPage.cv
+                    palette := hoverColors
+                if palette != activeColors {
+                    DllCall("gdiplus\GdipSetImageAttributesRemapTable", "Ptr", attr, "Int", 1, "Int", 1,
+                        "UInt", palette.Size // 8, "Ptr", palette)
+                    activeColors := palette
+                }
+                DllCall("gdiplus\GdipDrawImageRectRectI", "Ptr", cx.gr, "Ptr", layer.img,
+                    "Int", r.x, "Int", r.y, "Int", r.w, "Int", r.h, "Int", 0, "Int", 0,
+                    "Int", r.w, "Int", r.h, "Int", 2, "Ptr", attr, "Ptr", 0, "Ptr", 0)
+            }
+        } finally {
+            for layer in layers
+                DllCall("gdiplus\GdipDisposeImage", "Ptr", layer.img)
+            DllCall("gdiplus\GdipDisposeImageAttributes", "Ptr", attr)
+        }
+    }
+
+    static Present(frame, regions, top := 0, bottom := 0) {
+        dc := DllCall("CreateCompatibleDC", "Ptr", 0, "Ptr")
+        prev := DllCall("SelectObject", "Ptr", dc, "Ptr", frame, "Ptr")
+        try {
+            DllCall("SetBkMode", "Ptr", dc, "Int", 1)
+            for label in this.labels {
+                c := label.ctrl
+                if !c.Visible
+                    continue
+                r := this.Region(c)
+                if r.y + r.h <= top || (top && r.x < Gfx.Px(Settings.SIDE))
+                    continue
+                rc := Buffer(16)
+                NumPut("Int", r.x, "Int", r.y, "Int", r.x+r.w, "Int", r.y+r.h, rc)
+                font := DllCall("SendMessageW", "Ptr", c.Hwnd, "UInt", 0x31, "Ptr", 0, "Ptr", 0, "Ptr")
+                old := DllCall("SelectObject", "Ptr", dc, "Ptr", font, "Ptr")
+                rgb := label.color
+                DllCall("SetTextColor", "Ptr", dc, "UInt", (rgb >> 16) | (rgb & 0xFF00) | ((rgb & 255) << 16))
+                DllCall("DrawTextW", "Ptr", dc, "Str", c.Text, "Int", -1, "Ptr", rc, "UInt", 0x824)
+                DllCall("SelectObject", "Ptr", dc, "Ptr", old)
+                regions.Push(r)
+            }
+            ; Each child clips its own area, leaving buttons and inputs above it.
+            for r in regions {
+                skip := Max(0, top - r.y)
+                height := (bottom ? Min(r.h, bottom - r.y) : r.h) - skip
+                if height <= 0
+                    continue
+                h := r.ctrl.Hwnd
+                dst := DllCall("GetDC", "Ptr", h, "Ptr")
+                DllCall("BitBlt", "Ptr", dst, "Int", 0, "Int", skip, "Int", r.w, "Int", height,
+                    "Ptr", dc, "Int", r.x, "Int", r.y + skip, "UInt", 0xCC0020)
+                DllCall("ReleaseDC", "Ptr", h, "Ptr", dst)
+            }
+        } finally {
+            DllCall("SelectObject", "Ptr", dc, "Ptr", prev)
+            DllCall("DeleteDC", "Ptr", dc)
+        }
+    }
+
+    static GarlandLight(i, t) {
+        if this.garland = 1
+            return 1
+        if this.garland = 2
+            return 0.62 + 0.38 * Sin(t * (2.1 + Mod(i, 5) * 0.19) + i * 2.4)
+        ; A soft crest crosses all 24 bulbs from left to right in three seconds.
+        return 0.22 + 0.78 * (0.5 + 0.5 * Cos(6.283185 * (i / 24 - t / 3))) ** 5
+    }
+
+    static DrawGarland(cx, t) {
+        global APP_VERSION
+        static colors := [0xFFB32C, 0xFF5058, 0x32F592, 0x42CFFF]
+        s := cx.s, gr := cx.gr
+        titleW := Gfx.TextSize(gr, Gfx.F(cx, 15, true), "MJBinder  v" APP_VERSION)[1]
+        left := Max(180, 64 + titleW / s), span := (756 - left) / 4
+        if span < 48
+            return
+        wire := []
+        loop 97 {
+            u := (A_Index - 1) / 24
+            f := Mod(u, 1)
+            wire.Push((left + span*u)*s, (4 + 68*f*(1-f))*s)
+        }
+        pen := Gfx.Pen(Th.dark ? 0xFF28513E : 0xFF39775D, 1.15*s)
+        try Gfx.Poly(gr, pen, wire)
+        finally DllCall("gdiplus\GdipDeletePen", "Ptr", pen)
+        loop 24 {
+            i := A_Index - 1
+            f := (Mod(i, 6) + 0.5) / 6
+            x := (left + span*(i+0.5)/6)*s, y := (4 + 68*f*(1-f))*s
+            dx := (f - 0.5)*4*s
+            rgb := colors[Mod(i, 4)+1], light := this.GarlandLight(i, t)
+            Gfx.Line(gr, x, y, x+dx, y+5*s, 0xFF224032, 2.6*s)
+            x += dx, y += 9*s
+            loop 6 {
+                r := (14 - A_Index*1.8)*s
+                glow := Round(light*light*(3 + A_Index*A_Index)) << 24
+                Gfx.FillEllipse(gr, x-r, y-r, 2*r, glow | rgb)
+            }
+            Gfx.Line(gr, x, y-2*s, x+dx, y+2*s, (Round(70+185*light) << 24) | rgb, 4.8*s)
+            Gfx.Line(gr, x, y-1.6*s, x+dx, y+1.4*s, (Round(235*light) << 24) | 0xFFFFFF, 1.9*s)
+        }
+    }
+
+    static Draw(cx, t, header) {
+        s := cx.s, gr := cx.gr
+        if header
+            Gfx.DrawHead(cx)
+        if !this.enabled
+            return
+        for f in this.flakes {
+            y := Mod(f.y + this.fallTime * f.speed, Settings.H + 12) - 6
+            y -= header ? 0 : Settings.HEADH
+            if y < -5 || y > cx.h / s + 5
+                continue
+            x := f.x + 13 * Sin(t * 0.83 + f.phase) + 5 * Sin(t * 1.4 + f.phase)
+            if header && x < 190
+                continue
+            alpha := header ? Round(f.alpha * (100 - this.background) / 100) : f.alpha
+            color := (alpha << 24) | (Th.dark ? 0xE5F6FF : 0x619ACA)
+            r := f.r * s
+            if f.r > 2.12 {
+                loop 3 {
+                    a := f.phase + t * 0.45 + A_Index * 1.0472
+                    dx := Cos(a) * r * 1.6, dy := Sin(a) * r * 1.6
+                    Gfx.Line(gr, x*s-dx, y*s-dy, x*s+dx, y*s+dy, color, 1.2*s)
+                }
+            } else
+                Gfx.FillEllipse(gr, x*s-r, y*s-r, 2*r, color)
+        }
+        if header {
+            this.DrawGarland(cx, t)
+            for tint in [0xFF92BCD9, 0xFFD8EEFF, 0xFFFAFDFF] {
+                offset := (A_Index - 1) * 1.3
+                pts := [0, -s, cx.w, -s]
+                loop Ceil(cx.w / (2*s)) + 1 {
+                    x := Max(0, cx.w / s - (A_Index - 1) * 2)
+                    depth := 6 + 1.3*Sin(x/18) + Sin(x/7) + 4*Max(0, Sin(x/33))**6
+                    pts.Push(x*s, (Min(depth, x > 765 ? 6 : 13) - offset)*s)
+                }
+                Gfx.FillPoly(gr, pts, tint)
+            }
+        }
+    }
+}
+
 class Settings {
-    static W := 860, H := 600, SIDE := 196, HEADH := 44, FOOTH := 58, STRIP := 34
+    static snowBg := 0
+    static W := 860, H := 600, SIDE := 196, HEADH := 44, STRIP := 34
     static X0 := 220, CW := 616
     static g := 0, pg := [], pages := Map(), f := Map(), keyNames := Map()
     static items := [], chrome := [], cur := "main"
@@ -6067,8 +6427,7 @@ class Settings {
         , ["binds", "keys", "Бинды"], ["ev", "ev", "Ивенты"], ["iss", "iss", "Выдача"], ["cheat", "cheat", "Памятка"]
         , ["trig", "bolt", "Триггеры"], ["themes", "palette", "Кастомизация"], ["clicker", "play", "Кликер"]
         , ["pgo", "clothes", "ПГО · Одежда"]]
-    static footA := [], footB := []
-    static saveBtn := 0, cnt := 0, sideCard := 0
+    static cnt := 0, sideCard := 0
     static mainRep := 0, loginCard := 0, selDay := 0, barRects := []
     static lgCv := 0, lgItems := [], lgOn := Map(), lgOff := 0, lgHot := 0, lgSt := 0, lgTm := 0
     static overlayMoveBtn := 0, overlayVisibilityBtn := 0
@@ -6077,8 +6436,8 @@ class Settings {
     static hsSel := 0, hsSec := "", hsChip := "all", hsTerms := [], hsAlt := "", hsRowsN := 0
     static hsChips := 0, hsChipList := [], hsChipRects := [], hsDet := 0
     static hsCopyBtn := 0, hsFavBtn := 0, hsMode := "grid", hsOpenTick := 0
-    static hsSecs := [], hsKeep := Map(), hsShown := Map()
-    static gridc := 0, gridHot := 0, gridTimer := 0, gridCache := Map(), gridState := 0, gridOff := 0
+    static hsSecs := []
+    static gridc := 0, gridHot := 0, gridTimer := 0, gridState := 0, gridOff := 0
     static bindRows := [], bindVisible := [], bindOff := 0, bindBar := 0
     static bindTab := 1, grpCmd := [], grpMy := [], bindSub := 0
 
@@ -6090,6 +6449,7 @@ class Settings {
                 this.g.Restore()
             this.g.Show()
         }
+        Winter.Start()
         Hover.Start(this.g)
         if page != ""
             this.Go(page)
@@ -6101,13 +6461,23 @@ class Settings {
         try SetTimer(IconDlg.tm, 0)
         if IsObject(FontDlg.list)
             try SetTimer(FontDlg.list.tm, 0)
+        SetTimer(Winter.timer, 0)
         Hover.Stop(this.g)
         ToolTip()
         this.g.Hide()
         SetTimer(() => TrimMem(true), -1500)
     }
 
-    static Go(id, *) {
+    static Go(id, initial := false) {
+        if !initial && id = this.cur
+            return
+        previous := A_IsCritical
+        Critical()
+        try this.ShowSection(id, initial)
+        finally Critical(previous)
+    }
+
+    static ShowSection(id, initial) {
         if id != "pgo"
             PgoPage.CloseFilters()
         if id != "themes" {
@@ -6115,6 +6485,7 @@ class Settings {
             if IsObject(FontDlg.list)
                 try SetTimer(FontDlg.list.tm, 0)
         }
+        oldId := this.cur
         this.cur := id
         h := this.g.Hwnd
         DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 0, "Ptr", 0)
@@ -6130,14 +6501,12 @@ class Settings {
                     c.Visible := false
             }
         }
-        form := (id = "set" || id = "ev" || id = "iss" || id = "clicker")
-        for c in this.footA
-            c.Visible := form
-        for c in this.footB
-            c.Visible := !form
+        buttons := Map()
         for it in this.items {
-            if it.nav
+            if it.nav && (initial || it.id = oldId || it.id = id) {
+                buttons[it.c.Hwnd] := true
                 this.SideDraw(it)
+            }
         }
         if id = "binds"
             this.BindTabApply()
@@ -6150,7 +6519,16 @@ class Settings {
         if id = "pgo"
             PgoPage.OnShow()
         DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
-        DllCall("RedrawWindow", "Ptr", h, "Ptr", 0, "Ptr", 0, "UInt", 0x185)
+        if initial {
+            DllCall("RedrawWindow", "Ptr", h, "Ptr", 0, "Ptr", 0, "UInt", 0x185)
+            return
+        }
+        rc := Buffer(16)
+        NumPut("Int", Gfx.Px(this.SIDE), "Int", Gfx.Px(this.HEADH), "Int", Gfx.Px(this.W), "Int", Gfx.Px(this.H), rc)
+        Winter.UpdatePage(buttons, rc)
+        if !Winter.enabled
+            for hwnd in buttons
+                DllCall("RedrawWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x101)
     }
 
 
@@ -6158,8 +6536,9 @@ class Settings {
         c := this.g.Add("Text", Format("x10 y{} w176 h36 +0xE +0x100", y), "")
         it := {c: c, id: id, glyph: glyph, label: label, nav: nav, hot: false}
         Hover.Add(c, "n", "h", "", "", (hot) => Settings.SideDraw(it, hot))
-        c.OnEvent("Click", (*) => fn())
-        c.OnEvent("DoubleClick", (*) => fn())
+        selectItem := (*) => (nav && id = Settings.cur) ? 0 : fn()
+        c.OnEvent("Click", selectItem)
+        c.OnEvent("DoubleClick", selectItem)
         this.items.Push(it)
         this.SideDraw(it)
     }
@@ -6169,7 +6548,7 @@ class Settings {
             it.hot := hot ? true : false
         it.c.GetPos(, , &pw, &ph)
         active := it.nav && it.id = this.cur
-        Gfx.SetImage(it.c, Gfx.SideBitmap(pw, ph, it.glyph, it.label, active, it.hot))
+        Gfx.SetImage(it.c, Gfx.SideBitmap(pw, ph, it.glyph, it.label, active, it.hot), Winter.enabled && hot != "")
     }
 
     static SideRefresh() {
@@ -6202,6 +6581,9 @@ class Settings {
 
     static Edt(name, x, y, w, h, val, num := false) {
         e := UI.Input(this.g, x, y, w, h, val, num ? "Number" : "", false, Th.c.card)
+        e.edit.OnEvent("Change", (ctrl, *) => Settings.SaveField(name, ctrl))
+        if num
+            e.edit.OnEvent("LoseFocus", (ctrl, *) => Settings.SaveField(name, ctrl, true))
         this.f[name] := e.edit
         this.pg.Push(e.frame, e.edit)
         return e.edit
@@ -6217,7 +6599,7 @@ class Settings {
 
     static KeyRow(id, lx, lw, kx, y, text) {
         this.Lbl(lx, y, lw, 28, text)
-        this.KeyF("k" id, kx, y, 150, 28, Cfg.Keys.Get(id, ""), text)
+        this.KeyF("k" id, kx, y, 150, 28, Cfg.Keys.Get(id, ""), text, (c) => Settings.SaveKey(id, c))
     }
 
     static Build(x := "", y := "", page := "main", quiet := false) {
@@ -6226,17 +6608,21 @@ class Settings {
         g.MarginX := 0, g.MarginY := 0
         this.g := g
         W := this.W, H := this.H, SIDE := this.SIDE, HEADH := this.HEADH
+        Winter.cards := [], Winter.labels := []
+        Winter.Load()
 
+        ; ApplyZ sends backs to HWND_BOTTOM in reverse order. Register snow first.
+        this.snowBg := g.Add("Text", Format("x0 y{} w{} h{} +0xE +Disabled", HEADH, W, H - HEADH))
+        UI.ToBack(this.snowBg)
         head := g.Add("Text", Format("x0 y0 w{} h{} +0xE +0x100", W, HEADH), "")
         head.GetPos(, , &hw, &hh)
         Gfx.SetImage(head, Gfx.HeadBitmap(hw, hh))
         minFn := (*) => g.Minimize()
         clsFn := (*) => ExitApp()
-        bMin := UI.Btn(g, 770, 0, 40, HEADH - 1, "", minFn, "min", Th.c.bar)
-        bCls := UI.Btn(g, 810, 0, 36, HEADH - 1, "", clsFn, "close", Th.c.bar)
+        bMin := UI.Btn(g, 770, 6, 40, HEADH - 7, "", minFn, "min", Th.c.bar)
+        bCls := UI.Btn(g, 810, 6, 36, HEADH - 7, "", clsFn, "close", Th.c.bar)
         UI.Drag(head, g, [[bMin, minFn], [bCls, clsFn]])
 
-        UI.ToBack(g.Add("Text", Format("x0 y{} w{} h{} Background{}", HEADH, SIDE, H - HEADH, UI.SIDEBG)))
         y := HEADH + 14
         for d in this.defs {
             this.SideItem(d[1], SideIcon(d[1], d[2]), d[3], y, true, Settings.Go.Bind(Settings, d[1]))
@@ -6245,18 +6631,9 @@ class Settings {
         this.sideCard := g.Add("Text", "x10 y474 w176 h112 +0xE")
         this.SideRefresh()
 
-        fa := g.Add("Text", Format("x{} y{} w{} h{} Background{}", SIDE, H - this.FOOTH, W - SIDE, this.FOOTH, UI.BAR))
-        fl := g.Add("Text", Format("x{} y{} w{} h1 Background" Th.s.line0, SIDE, H - this.FOOTH, W - SIDE))
-        hint := UI.Label(g, 221, H - this.FOOTH, 380, this.FOOTH, "Изменения применяются после сохранения", UI.DIM, "s10 norm", UI.BAR)
-        cancel := UI.Btn(g, 626, H - this.FOOTH + 13, 90, 34, "Отмена", () => Settings.Revert(), "g", Th.c.bar)
-        save := UI.Btn(g, 724, H - this.FOOTH + 13, 112, 34, "Сохранить", () => Settings.Save(), "p", Th.c.bar)
-        this.saveBtn := save
-        this.footA := [fa, fl, hint, cancel, save]
-        fb := g.Add("Text", Format("x{} y{} w{} h{} Background{}", SIDE, H - this.STRIP, W - SIDE, this.STRIP, UI.BAR))
         fbl := g.Add("Text", Format("x{} y{} w{} h1 Background" Th.s.line0, SIDE, H - this.STRIP, W - SIDE))
-        this.footB := [fb, fbl]
         this.chrome := [head, bMin, bCls]
-        for c in [head, fa, fl, fb, fbl]
+        for c in [head, fbl]
             UI.ToBack(c)
 
         this.BuildMain()
@@ -6269,9 +6646,14 @@ class Settings {
         TrgPage.Build()
         ThemePage.Build()
         PgoPage.Build()
+        Winter.cards.Push(this.sideCard, this.mainRep, this.lgCv, this.hsHead, this.hsSub,
+            this.gridc, this.hs, this.hsDet, TrgPage.hd, TrgPage.hd2, TrgPage.cv,
+            ThemePage.cv, MyBinds.cv, PgoPage.cv)
+        for item in this.items
+            Winter.cards.Push(item.c)
         UI.ApplyZ(g)
 
-        this.Go(page)
+        this.Go(page, true)
         UI.Frame(g)
         g.OnEvent("Close", (*) => ExitApp())
         if quiet
@@ -6360,7 +6742,7 @@ class Settings {
         this.pages := Map()
         this.f := Map()
         this.keyNames := Map()
-        this.gridCache := Map()
+        SetTimer(Winter.timer, 0)
         this.Build(ox, oy, page, true)
         ng := this.g
         DllCall("user32\SetWindowPos", "Ptr", ng.Hwnd, "Ptr", 0, "Int", ox, "Int", oy, "Int", 0, "Int", 0, "UInt", 0x15)
@@ -6381,6 +6763,7 @@ class Settings {
         UI.Forget(o.old)
         try o.old.Destroy()
         if o.vis {
+            Winter.Start()
             try WinActivate("ahk_id " ng.Hwnd)
             Hover.Start(ng)
         }
@@ -6400,6 +6783,7 @@ class Settings {
 
         kc := g.Add("Text", "x220 y346 w616 h210 +0xE", "")
         UI.ToBack(kc)
+        Winter.cards.Push(kc)
         this.pg.Push(kc)
         kc.GetPos(, , &kw, &kh)
         Gfx.SetImage(kc, Gfx.MainKeysBitmap(kw, kh, "откроется по клавише"))
@@ -6464,13 +6848,15 @@ class Settings {
         this.pg := []
         g := this.g
         this.PageHead("Настройки", "Персонаж, счётчик и команды при входе", 420, 450)
-        this.pg.Push(UI.Btn(g, 690, 74, 146, 34, "Обновить", () => Updater.Check(), "o", Th.c.bg, "reload"))
+        this.pg.Push(UI.Btn(g, 690, 74, 146, 34, "Обновить", () => Updater.Check(), "io", Th.c.bg, "reload"))
 
         this.Cd(220, 130, 160, 148, "ПЕРСОНАЖ")
         gg := []
         c1 := UI.Radio(g, 238, 164, 124, 44, "Мужской", Cfg.Gender = 1, gg, "male")
         c2 := UI.Radio(g, 238, 218, 124, 44, "Женский", Cfg.Gender = 2, gg, "female")
         this.f["g1"] := c1, this.f["g2"] := c2
+        for radio in gg
+            this.WatchChoice(radio, (*) => Settings.SaveGender())
         this.pg.Push(c1, c2)
 
         this.Cd(394, 130, 270, 148, "МЕНЮ РЕПОРТОВ")
@@ -6554,6 +6940,7 @@ class Settings {
             Cfg.Login[d[2]] := this.lgOn.Get(d[2], 0)
         for c in Cfg.LoginCustom
             c.on := this.lgOn.Get(c.id, 0) ? true : false
+        Cfg.Save()
     }
 
     static LgDraw() {
@@ -6608,6 +6995,7 @@ class Settings {
             return
         id := this.lgItems[i].id
         this.lgOn[id] := this.lgOn.Get(id, 0) ? 0 : 1
+        this.LgCommit()
         this.LgDraw()
         this.LoginCount()
     }
@@ -6636,6 +7024,7 @@ class Settings {
     static LoginAll(v) {
         for it in this.lgItems
             this.lgOn[it.id] := v ? 1 : 0
+        this.LgCommit()
         this.LgDraw()
         this.LoginCount()
     }
@@ -6670,28 +7059,44 @@ class Settings {
         this.BindRefresh()
     }
 
+    static SwitchSubTab(apply, top, bottom, changed := 0) {
+        previous := A_IsCritical
+        Critical()
+        try {
+            h := this.g.Hwnd
+            DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 0, "Ptr", 0)
+            try apply.Call()
+            finally DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
+            rc := Buffer(16)
+            NumPut("Int", Gfx.Px(this.SIDE), "Int", Gfx.Px(top), "Int", Gfx.Px(this.W), "Int", Gfx.Px(bottom), rc)
+            Winter.UpdatePage(Map(), rc, changed)
+        } finally Critical(previous)
+    }
+
     static BindTabClick(seg) {
         v := UI.SegGet(seg)
         if v = this.bindTab
             return
         this.bindTab := v
-        h := this.g.Hwnd
-        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 0, "Ptr", 0)
-        this.BindTabApply()
-        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
-        DllCall("RedrawWindow", "Ptr", h, "Ptr", 0, "Ptr", 0, "UInt", 0x185)
+        this.SwitchSubTab(() => Settings.BindTabApply(), 98, this.H - this.STRIP)
     }
 
     static BindTabApply() {
         on := this.cur = "binds"
+        if this.bindTab = 2
+            this.BindRefresh()
+        else
+            MyBinds.Refresh()
         for c in this.grpCmd
             c.Visible := on && this.bindTab = 1
         for c in this.grpMy
             c.Visible := on && this.bindTab = 2
         if this.bindSub
             this.bindSub.Text := this.bindTab = 1 ? "Команды чата по клавише или кнопке мыши" : "Свой текст или команды на любую клавишу"
-        this.BindRefresh()
-        MyBinds.Refresh()
+        if this.bindTab = 1
+            this.BindRefresh()
+        else
+            MyBinds.Refresh()
     }
 
     static BindRefresh() {
@@ -6706,7 +7111,7 @@ class Settings {
             shown := this.cur = "binds" && this.bindTab = 1 && this.bindVisible.Has(pos)
             row.label.Visible := shown
             row.key.Visible := shown
-            if this.bindVisible.Has(pos) {
+            if shown {
                 i := this.bindVisible[pos]
                 d := ChatBinds.items[i]
                 row.label.Text := d.name
@@ -6766,6 +7171,7 @@ class Settings {
         this.Edt("fam", 710, 199, 110, 28, Cfg.Fam, true)
         z := UI.Seg(this.g, 552, 246, 268, 28, ["ВЗЗ · 100", "MCL · 150"], Cfg.ZoneMode = 2 ? 2 : 1, Th.c.card)
         this.f["zone"] := z
+        this.WatchChoice(z, (*) => Settings.SaveZone())
         this.pg.Push(z)
 
         this.Cd(220, 322, 616, 199, "ФАМ-ТАЙМЕРЫ")
@@ -6796,10 +7202,19 @@ class Settings {
 
         this.Cd(220, 442, 428, 87, "ЗАПУСК")
         this.Lbl(237, 476, 200, 28, "Клавиша выдачи")
-        this.KeyF("k8", 484, 476, 150, 28, Cfg.Keys.Get(8, ""), "Клавиша выдачи")
+        this.KeyF("k8", 484, 476, 150, 28, Cfg.Keys.Get(8, ""), "Клавиша выдачи", (c) => Settings.SaveKey(8, c))
         this.pg.Push(UI.Btn(this.g, 663, 486, 173, 34, "Сохранить команды"
             , () => Settings.SaveIss(), "p", Th.c.bg))
         this.pages["iss"] := this.pg
+    }
+
+    static SaveIss() {
+        try Cfg.SaveCommands(this.f["cmds"].Value)
+        catch {
+            Toast("Не удалось записать команды в файл")
+            return
+        }
+        Toast("Команды сохранены")
     }
 
     static IssCount() {
@@ -6820,16 +7235,6 @@ class Settings {
         return Integer(value)
     }
 
-    static SaveIss() {
-        issueDelay := this.ReadIssueDelay()
-        if issueDelay < 0
-            return
-        Cfg.SaveCommands(this.f["cmds"].Value)
-        Cfg.IssueDelay := issueDelay
-        IniWrite(issueDelay, INI_FILE, "App", "IssueDelay")
-        Toast("Команды сохранены!")
-    }
-
     static BuildClicker() {
         this.pg := []
         this.PageHead("Кликер", "Повторные нажатия левой кнопкой мыши в GTA5")
@@ -6839,9 +7244,7 @@ class Settings {
         enabled := UI.Seg(this.g, 572, 176, 244, 38, ["Выключен", "Включён"], Cfg.ClickerEnabled ? 2 : 1)
         this.f["clickerEnabled"] := enabled
         this.pg.Push(enabled)
-        changed := (*) => SetTimer(() => Settings.SaveClickerEnabled(), -1)
-        enabled.OnEvent("Click", changed)
-        enabled.OnEvent("DoubleClick", changed)
+        this.WatchChoice(enabled, (*) => Settings.SaveClickerEnabled())
 
         this.Lbl(240, 246, 250, 32, "Кнопка кликера")
         this.KeyF("clickerKey", 572, 241, 244, 38, Cfg.ClickerKey, "Кнопка кликера", (*) => Settings.SaveClickerKey())
@@ -6853,6 +7256,7 @@ class Settings {
         this.Lbl(240, 376, 250, 32, "Режим работы")
         mode := UI.Seg(this.g, 572, 371, 244, 38, ["Удержание", "Нажатие"], Cfg.ClickerMode = "toggle" ? 2 : 1)
         this.f["clickerMode"] := mode
+        this.WatchChoice(mode, (*) => Settings.SaveMode())
         this.pg.Push(mode)
 
         this.Lbl(240, 436, 572, 20, "Нажмите на поле и выберите клавишу или кнопку мыши.", Th.s.dim, "s10 norm")
@@ -6991,6 +7395,7 @@ class Settings {
         hints := g.Add("Text", Format("x{} y{} w{} h{} +0xE", this.SIDE, this.H - this.STRIP + 1, this.W - this.SIDE, this.STRIP - 1), "")
         hints.GetPos(, , &hw, &hh)
         Gfx.SetImage(hints, Gfx.HintsBitmap(hw, hh))
+        Winter.cards.Push(hints)
         this.hsHints := hints
         this.pg.Push(hints)
         this.pages["cheat"] := this.pg
@@ -7009,7 +7414,6 @@ class Settings {
         Hotkey("Backspace", (*) => Settings.HsBack(), "On")
         HotIf()
         this.Filter()
-        SetTimer(() => Settings.GridWarm(), -400)
     }
 
     static HsSecsBuild() {
@@ -7034,7 +7438,6 @@ class Settings {
         }
         if !ok
             this.hsSec := ""
-        this.gridCache := Map()
         this.Filter(true)
     }
 
@@ -7060,19 +7463,26 @@ class Settings {
     static Fresh() => (A_TickCount - this.hsOpenTick < 450)
 
     static OpenSec(cat) {
+        this.SwitchSubTab(() => Settings.ChangeSection(cat), 174, this.H,
+            [this.hsHead, this.hsSub, this.hsHintTop])
+    }
+
+    static ChangeSection(cat) {
         this.hsOpenTick := A_TickCount
         this.hsSec := cat
         this.hsChip := "all"
         this.hsOff := 0
-        this.Filter()
+        clearQuery := cat = "" && this.q.Value != ""
+        if clearQuery
+            this.q.Value := ""
+        this.Filter(false, clearQuery)
     }
 
     static HsBack() {
-        this.hsOpenTick := A_TickCount
-        this.hsSec := ""
-        this.hsChip := "all"
-        this.q.Value := ""
-        this.Filter()
+        controls := [this.hsHead, this.hsSub, this.hsHintTop]
+        if this.q.Value != ""
+            controls.Push(this.sf, this.q)
+        this.SwitchSubTab(() => Settings.ChangeSection(""), 174, this.H, controls)
     }
 
     static HsHeadClick() {
@@ -7140,41 +7550,14 @@ class Settings {
         return {top: top, rest: rest, total: HS_LIST.Length, hot: 0}
     }
 
-    static GridBmp(key) {
-        if !this.gridCache.Has(key) {
-            this.gridc.GetPos(, , &pw, &ph)
-            st := this.gridState
-            st.hot := key
-            st.off := 0
-            hb := Gfx.GridBitmap(pw, ph, st)
-            if !hb
-                return 0
-            this.gridCache[key] := hb
-            this.hsKeep[hb] := true
-        }
-        return this.gridCache[key]
-    }
-
-    static GridDraw() {
+    static GridDraw(hover := false) {
         if !this.gridState
             return
         this.gridState.off := this.gridOff
-        if this.gridOff {
-            this.gridState.hot := this.gridHot
-            this.gridc.GetPos(, , &pw, &ph)
-            hb := Gfx.GridBitmap(pw, ph, this.gridState)
-        } else
-            hb := this.GridBmp(this.gridHot)
+        this.gridState.hot := this.gridHot
+        this.gridc.GetPos(, , &pw, &ph)
+        Gfx.SetImage(this.gridc, Gfx.GridBitmap(pw, ph, this.gridState), hover && Winter.enabled)
         this.gridOff := this.gridState.off
-        if hb
-            this.HsSet(this.gridc, hb)
-    }
-
-    static GridWarm() {
-        if !this.gridState || this.gridOff
-            return
-        loop 3 + this.gridState.rest.Length + 1
-            this.GridBmp(A_Index - 1)
     }
 
     static GridAt() {
@@ -7198,7 +7581,7 @@ class Settings {
         else {
             SetTimer(this.gridTimer, 0)
             this.gridHot := 0
-            this.GridDraw()
+            this.GridDraw(true)
         }
     }
 
@@ -7208,7 +7591,7 @@ class Settings {
             a := 0
         if a != this.gridHot {
             this.gridHot := a
-            this.GridDraw()
+            this.GridDraw(true)
         }
     }
 
@@ -7258,7 +7641,7 @@ class Settings {
         return false
     }
 
-    static Filter(keepOff := false) {
+    static Filter(keepOff := false, updateSearch := true) {
         q := Trim(this.q.Value)
         alt := (q = "") ? "" : ConvLayout(q)
         this.hsTerms := []
@@ -7287,7 +7670,6 @@ class Settings {
         last := this.hsSecs[this.hsSecs.Length]
         if last[2] != favN {
             last[2] := favN
-            this.gridCache := Map()
         }
         this.gridState := this.GridData()
 
@@ -7369,10 +7751,13 @@ class Settings {
         this.hsHot := 0
         this.hsMode := (this.hsSec != "" || q != "") ? "list" : "grid"
         this.HsHeadDraw(pool.Length)
-        this.SearchDraw()
-        this.ChipsDraw()
-        this.HsDraw()
-        this.DetDraw()
+        if updateSearch
+            this.SearchDraw()
+        if this.hsMode = "list" {
+            this.ChipsDraw()
+            this.HsDraw()
+            this.DetDraw()
+        }
         if this.cur = "cheat"
             this.HsLayout()
     }
@@ -7486,42 +7871,13 @@ class Settings {
         return Max(0, this.hsTotal * (A_ScreenDPI / 96) - ph)
     }
 
-    static HsSet(ctl, hbm) {
-        h := ctl.Hwnd
-        if !hbm || this.hsShown.Get(h, 0) = hbm
-            return
-        if !(DllCall("GetWindowLongPtrW", "Ptr", h, "Int", -16, "Ptr") & 0x10000000) {
-            old := DllCall("SendMessageW", "Ptr", h, "UInt", 0x172, "Ptr", 0, "Ptr", hbm, "Ptr")
-            this.hsShown[h] := hbm
-            if old && !this.hsKeep.Has(old)
-                DllCall("DeleteObject", "Ptr", old)
-            return
-        }
-        rc := Buffer(16, 0)
-        DllCall("GetClientRect", "Ptr", h, "Ptr", rc)
-        pw := NumGet(rc, 8, "Int"), ph := NumGet(rc, 12, "Int")
-        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 0, "Ptr", 0)
-        old := DllCall("SendMessageW", "Ptr", h, "UInt", 0x172, "Ptr", 0, "Ptr", hbm, "Ptr")
-        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
-        this.hsShown[h] := hbm
-        hdc := DllCall("GetDC", "Ptr", h, "Ptr")
-        mdc := DllCall("CreateCompatibleDC", "Ptr", hdc, "Ptr")
-        prev := DllCall("SelectObject", "Ptr", mdc, "Ptr", hbm, "Ptr")
-        DllCall("BitBlt", "Ptr", hdc, "Int", 0, "Int", 0, "Int", pw, "Int", ph, "Ptr", mdc, "Int", 0, "Int", 0, "UInt", 0xCC0020)
-        DllCall("SelectObject", "Ptr", mdc, "Ptr", prev)
-        DllCall("DeleteDC", "Ptr", mdc)
-        DllCall("ReleaseDC", "Ptr", h, "Ptr", hdc)
-        if old && !this.hsKeep.Has(old)
-            DllCall("DeleteObject", "Ptr", old)
-    }
-
-    static HsDraw() {
+    static HsDraw(hover := false) {
         this.hs.GetPos(, , &pw, &ph)
         this.hsOff := Min(Max(this.hsOff, 0), this.HsMax())
         msg := (this.hsSec = "Избранное" && this.hsTerms.Length = 0) ? "В избранном пока пусто" : "Ничего не найдено"
         st := {ents: this.hsEnts, off: this.hsOff, hot: this.hsHot, sb: this.hsSb, total: this.hsTotal
             , sel: this.hsSel, terms: this.hsTerms, msg: msg}
-        this.HsSet(this.hs, Gfx.ListBitmap(pw, ph, st))
+        Gfx.SetImage(this.hs, Gfx.ListBitmap(pw, ph, st), hover && Winter.enabled)
     }
 
     static HsAt() {
@@ -7547,7 +7903,7 @@ class Settings {
             SetTimer(this.hsTimer, 0)
             this.hsHot := 0
             this.hsSb := false
-            this.HsDraw()
+            this.HsDraw(true)
         }
     }
 
@@ -7556,7 +7912,7 @@ class Settings {
         if a[1] != this.hsHot || a[2] != this.hsSb {
             this.hsHot := a[1]
             this.hsSb := a[2]
-            this.HsDraw()
+            this.HsDraw(true)
         }
     }
 
@@ -7685,52 +8041,64 @@ class Settings {
             Toast("Изменения отменены")
     }
 
-    static Save() {
-        f := this.f
-        issueDelay := this.ReadIssueDelay()
-        if issueDelay < 0
-            return
-        clickerInterval := Trim(f["clickerInterval"].Value)
-        if !IsInteger(clickerInterval) || Integer(clickerInterval) < 10 || Integer(clickerInterval) > 10000 {
-            Toast("Интервал кликера: от 10 до 10000 мс")
-            return
-        }
-        if UI.SegGet(f["clickerEnabled"]) = 2 && UI.KeyGet(f["clickerKey"]) = "" {
-            Toast("Выберите кнопку кликера")
-            return
-        }
-        ToInt := (v, def) => (RegExReplace(v, "\D") = "" ? def : Integer(RegExReplace(v, "\D")))
-        Cfg.Gender := UI.TogGet(f["g1"]) ? 1 : 2
-        this.LgCommit()
-        loop 16
-            Cfg.Keys[A_Index] := f.Has("k" . A_Index) ? UI.KeyGet(f["k" . A_Index]) : ""
-        Cfg.Dis := Trim(f["dis"].Value)
-        Cfg.DisGA := Trim(f["gadis"].Value)
-        Cfg.DisZGA := Trim(f["zgadis"].Value)
-        Cfg.Fraction := ToInt(f["fraction"].Value, 7)
-        Cfg.Dimension := ToInt(f["dim"].Value, 222)
-        Cfg.Fam := ToInt(f["fam"].Value, 6)
-        Cfg.SetTime := Trim(f["settime"].Value)
-        Cfg.ZoneMode := UI.SegGet(f["zone"])
-        Cfg.MenuKey := UI.KeyGet(f["menukey"])
-        if Cfg.MenuKey = "" {
-            Cfg.MenuKey := "Insert"
-            UI.KeySet(f["menukey"], "Insert")
-        }
-        Cfg.IssueDelay := issueDelay
-        Cfg.ClickerEnabled := UI.SegGet(f["clickerEnabled"]) = 2
-        Cfg.ClickerKey := UI.KeyGet(f["clickerKey"])
-        Cfg.ClickerInterval := Integer(clickerInterval)
-        Cfg.ClickerMode := UI.SegGet(f["clickerMode"]) = 2 ? "toggle" : "hold"
+    static WatchChoice(ctrl, callback) {
+        ctrl.OnEvent("Click", callback)
+        ctrl.OnEvent("DoubleClick", callback)
+    }
+
+    static SaveGender() {
+        Cfg.Gender := UI.TogGet(this.f["g1"]) ? 1 : 2
         Cfg.Save()
-        Cfg.SaveCommands(f["cmds"].Value)
         TrgStore.Sync()
-        Binds.Apply()
+    }
+
+    static SaveZone() {
+        Cfg.ZoneMode := UI.SegGet(this.f["zone"])
+        IniWrite(Cfg.ZoneMode, INI_FILE, "Zones", "MODE")
+    }
+
+    static SaveMode() {
+        Cfg.ClickerMode := UI.SegGet(this.f["clickerMode"]) = 2 ? "toggle" : "hold"
+        IniWrite(Cfg.ClickerMode, INI_FILE, "Clicker", "Mode")
         Clicker.Apply()
-        this.SideRefresh()
-        Overlay.Move()
-        Overlay.Update()
-        UI.BtnFlash(this.saveBtn, "Сохранено")
+    }
+
+    static SaveKey(id, ctrl) {
+        key := UI.KeyGet(ctrl)
+        IniWrite(key, INI_FILE, "Binds", "KEY" id)
+        Cfg.Keys[id] := key
+        Binds.Apply()
+    }
+
+    static SaveField(name, ctrl, finished := false) {
+        static fields := Map(
+            "dis", ["Dis", "Discord", "dis"],
+            "gadis", ["DisGA", "Discord", "gadis"],
+            "zgadis", ["DisZGA", "Discord", "zgadis"],
+            "settime", ["SetTime", "Settimelocal", "Settimelocal"],
+            "fraction", ["Fraction", "Fraction", "Fraction", 0],
+            "dim", ["Dimension", "Dimension", "Dimension", 0],
+            "fam", ["Fam", "fam", "fam", 0],
+            "issueDelay", ["IssueDelay", "App", "IssueDelay", 0, 60000],
+            "clickerInterval", ["ClickerInterval", "Clicker", "Interval", 10, 10000])
+        spec := fields[name], prop := spec[1], value := Trim(ctrl.Value)
+        if spec.Length >= 4 {
+            if !IsInteger(value) || Integer(value) < spec[4] || (spec.Length = 5 && Integer(value) > spec[5]) {
+                if finished {
+                    ctrl.Value := Cfg.%prop%
+                    if spec.Length = 5
+                        Toast("Допустимый диапазон от " spec[4] " до " spec[5] " мс")
+                }
+                return
+            }
+            value := Integer(value)
+        }
+        if value == Cfg.%prop%
+            return
+        IniWrite(value, INI_FILE, spec[2], spec[3])
+        Cfg.%prop% := value
+        if name = "clickerInterval"
+            Clicker.Apply()
     }
 }
 
@@ -7796,6 +8164,7 @@ class TrgPage {
         hints := g.Add("Text", Format("x{} y{} w{} h{} +0xE", S.SIDE, S.H - S.STRIP + 1, S.W - S.SIDE, S.STRIP - 1), "")
         hints.GetPos(, , &hw, &hh)
         Gfx.SetImage(hints, Gfx.HintsBitmap(hw, hh, "открыть"))
+        Winter.cards.Push(hints)
         S.pg.Push(hints)
         S.pages["trig"] := S.pg
 
@@ -7808,9 +8177,10 @@ class TrgPage {
         Hotkey("+Tab", (*) => TrgPage.CycleChip(-1), "On")
         Hotkey("Escape", (*) => TrgPage.Back(), "On")
         Hotkey("^f", (*) => TrgPage.FocusSearch(), "On")
-        HotIf(HotCond("trgKeysNoQ", (*) => TrgPage.KeysOK() && !TrgPage.qFocus))
+        HotIf(HotCond("trgHorizontal", (*) => TrgPage.KeysOK() && (!TrgPage.qFocus || TrgPage.q.Value = "" || TrgPage.sel > 0)))
         Hotkey("Left", (*) => TrgPage.Move(-1), "On")
         Hotkey("Right", (*) => TrgPage.Move(1), "On")
+        HotIf(HotCond("trgKeysNoQ", (*) => TrgPage.KeysOK() && !TrgPage.qFocus))
         Hotkey("Backspace", (*) => TrgPage.Back(), "On")
         HotIf()
         this.Refresh()
@@ -7965,8 +8335,6 @@ class TrgPage {
         }
         Gfx.SetImage(this.hd, Gfx.TrgHeadBitmap(pw, ph, st))
         Gfx.SetImage(this.hd2, Gfx.TrgHeadBitmap(pw2, ph2, {part: "sub", sub: st.sub}))
-        for b in [this.bSave, this.bLoad, this.bNew]
-            UI.BtnDraw(b)
     }
 
     static SearchDraw() {
@@ -8088,7 +8456,13 @@ class TrgPage {
     }
 
     static OpenSec(cat) {
-        this.q.Value := ""
+        Settings.SwitchSubTab(() => TrgPage.ChangeSection(cat), 174, 558,
+            [this.hd, this.hd2, this.sf, this.q])
+    }
+
+    static ChangeSection(cat) {
+        if this.q.Value != ""
+            this.q.Value := ""
         this.sec := cat
         this.filt := "all"
         this.sel := 0
@@ -8097,12 +8471,7 @@ class TrgPage {
     }
 
     static GoRoot() {
-        this.q.Value := ""
-        this.sec := ""
-        this.filt := "all"
-        this.sel := 0
-        this.hot := 0
-        this.Refresh()
+        this.OpenSec("")
     }
 
     static Back() {
@@ -8783,7 +9152,7 @@ class TrgDlg {
             return 0
         }
         if StrLen(trig) > 40 {
-            Toast("Триггер — не длиннее 40 символов")
+            Toast("Триггер - не длиннее 40 символов")
             return 0
         }
         if RegExMatch(trig, "\s") {
@@ -9943,28 +10312,78 @@ class IconDlg {
 
 class ThemePage {
     static cv := 0, chips := 0, tm := 0, filt := "all", off := 0, hot := 0, hotDel := 0, hotEdit := 0, hotFav := 0, sel := 0
-    static st := 0, list := [], chipList := [], chipRects := [], hotKey := "", sub := "themes", subs := Map(), tabs := [], tabIds := []
+    static st := 0, list := [], chipList := [], chipRects := [], hotKey := "", sub := "themes", subs := Map()
+    static tabs := 0, tabIds := ["themes", "icons", "fonts", "animations"]
+    static snowSwitch := 0, snowChoices := Map()
+    static snowCard := 0, snowRows := []
+
+    static BuildAnimations() {
+        S := Settings, g := S.g
+        this.snowCard := S.Cd(220, 130, 616, 278, "АНИМАЦИИ")
+        this.snowRows := []
+        S.Lbl(238, 168, 300, 26, "Снег", Th.s.txt, "s12 bold")
+        S.Cap(238, 195, 355, 24, "Снежная шапка, снежинки и гирлянда")
+        this.snowSwitch := UI.Seg(g, 594, 171, 224, 34, ["Выключен", "Включён"], Winter.enabled + 1)
+        for eventName in ["Click", "DoubleClick"]
+            this.snowSwitch.OnEvent(eventName, (*) => ThemePage.ToggleSnow())
+        S.pg.Push(this.snowSwitch)
+        rows := [["count", "Количество снежинок", ["Мало", "Нормально", "Много"]],
+            ["speed", "Скорость падения", ["Медленно", "Нормально", "Быстро"]],
+            ["garland", "Режим гирлянды", ["Постоянный", "Мерцание", "Волна"]]]
+        for i, row in rows {
+            key := row[1]
+            y := 236 + (i - 1) * 56
+            label := S.Lbl(238, y, 206, 36, row[2], Th.s.txt)
+            seg := UI.Seg(g, 458, y, 360, 36, row[3], Winter.Nearest(key, Winter.%key%))
+            this.snowChoices[key] := seg
+            this.snowRows.Push(label, seg)
+            for eventName in ["Click", "DoubleClick"]
+                seg.OnEvent(eventName, ThemePage.SelectSnow.Bind(ThemePage, key))
+            S.pg.Push(seg)
+        }
+    }
+
+    static LayoutSnow() {
+        for c in this.snowRows
+            c.Visible := Winter.enabled
+        height := Winter.enabled ? 278 : 108
+        this.snowCard.Move(, , , height)
+        UI.CardDraw(this.snowCard)
+    }
+
+    static ToggleSnow() {
+        Winter.enabled := UI.SegGet(this.snowSwitch) = 2
+        this.LayoutSnow()
+        if !Winter.enabled
+            DllCall("RedrawWindow", "Ptr", Settings.g.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x185)
+        Winter.Start()
+        Winter.Save()
+    }
+
+    static SelectSnow(key, *) {
+        Winter.%key% := Winter.presets[key][UI.SegGet(this.snowChoices[key])]
+        if key = "count"
+            Winter.ResizeFlakes()
+        Winter.Tick()
+        Winter.Save()
+    }
 
     static Build() {
         S := Settings
         g := S.g
         S.pg := []
-        S.PageHead("Кастомизация", "Темы, значки, шрифты и оформление", 190)
-        this.tabIds := ["themes", "icons", "fonts"]
-        this.tabs := []
-        for i, nm in ["Темы", "Значки", "Шрифты"] {
-            id := this.tabIds[i]
-            t := UI.Btn(g, 536 + (i - 1) * 102, 62, 96, 32, nm, ThemePage.OpenTab.Bind(ThemePage, id), (id = this.sub) ? "p" : "io", Th.c.bg)
-            this.tabs.Push(t)
-            S.pg.Push(t)
-        }
+        S.PageHead("Кастомизация", "Темы, значки, шрифты и анимации", 190)
+        this.tabs := UI.Seg(g, 456, 68, 380, 28, ["Темы", "Значки", "Шрифты", "Анимации"], 1, Th.c.bg)
+        for eventName in ["Click", "DoubleClick"]
+            this.tabs.OnEvent(eventName, (*) => ThemePage.OpenTab(ThemePage.tabIds[UI.SegGet(ThemePage.tabs)]))
+        S.pg.Push(this.tabs)
         hints := g.Add("Text", Format("x{} y{} w{} h{} +0xE", S.SIDE, S.H - S.STRIP + 1, S.W - S.SIDE, S.STRIP - 1), "")
         hints.GetPos(, , &hw, &hh)
         Gfx.SetImage(hints, Gfx.HintsBitmap(hw, hh, "применить"))
-        S.pg.Push(hints)
+        Winter.cards.Push(hints)
         common := S.pg
 
-        S.pg := []
+        S.pg := [hints]
         ch := g.Add("Text", "x220 y128 w420 h28 +0xE +0x100", "")
         ch.OnEvent("Click", (*) => ThemePage.ChipClick())
         ch.OnEvent("DoubleClick", (*) => ThemePage.ChipClick())
@@ -9989,6 +10408,9 @@ class ThemePage {
         S.pg := []
         FontDlg.Build()
         this.subs["fonts"] := S.pg
+        S.pg := []
+        this.BuildAnimations()
+        this.subs["animations"] := S.pg
 
         all := []
         for c in common
@@ -10017,11 +10439,7 @@ class ThemePage {
         if id = this.sub
             return
         this.sub := id
-        h := Settings.g.Hwnd
-        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 0, "Ptr", 0)
-        this.ApplySub()
-        DllCall("SendMessageW", "Ptr", h, "UInt", 0xB, "Ptr", 1, "Ptr", 0)
-        DllCall("RedrawWindow", "Ptr", h, "Ptr", 0, "Ptr", 0, "UInt", 0x185)
+        Settings.SwitchSubTab(() => ThemePage.ApplySub(), 120, Settings.H)
     }
 
     static ApplySub(quiet := false) {
@@ -10031,8 +10449,9 @@ class ThemePage {
             for c in arr
                 c.Visible := (id = this.sub)
         }
-        for i, nm in ["Темы", "Значки", "Шрифты"]
-            UI.BtnSet(this.tabs[i], nm, "", (this.tabIds[i] = this.sub) ? "p" : "io")
+        for i, id in this.tabIds
+            if id = this.sub && UI.SegGet(this.tabs) != i
+                UI.SegSet(this.tabs, i)
         if this.sub = "fonts" {
             FontDlg.list.Draw()
             FontDlg.DrawPv()
@@ -10044,6 +10463,8 @@ class ThemePage {
             IconDlg.Draw()
         } else
             try IconDlg.delBtn.Visible := false
+        if this.sub = "animations"
+            this.LayoutSnow()
         if this.sub = "themes" && !quiet
             this.Refresh()
     }
@@ -10652,7 +11073,7 @@ class ThemeDlg {
         this.eSide := this.Field(g, 24, 254, "Боковая панель", this.Hex(d, "side"), "авто")
         this.eCard := this.Field(g, 224, 254, "Карточки", this.Hex(d, "card"), "авто")
         this.eBar := this.Field(g, 24, 322, "Шапка и подвал", this.Hex(d, "bar"), "авто")
-        UI.Label(g, 224, 344, 182, 38, "Пусто — подбирается сам", Th.s.dim2, "s9 norm", Th.s.card)
+        UI.Label(g, 224, 344, 182, 38, "Пусто - подбирается сам", Th.s.dim2, "s9 norm", Th.s.card)
 
         UI.Label(g, 24, 390, 382, 18, "Так будет выглядеть тема", Th.s.dim, "s10 norm", Th.s.card)
         this.pvCtl := g.Add("Text", "x24 y412 w382 h136 +0xE", "")
@@ -10699,7 +11120,7 @@ class ThemeDlg {
         acc := LTrim(Trim(this.eAcc.Value), "#")
         if !Th.IsHex(bg) || !Th.IsHex(acc) {
             if !quiet
-                Toast("Цвета — в формате RRGGBB, например 1E1E1E")
+                Toast("Цвета - в формате RRGGBB, например 1E1E1E")
             return 0
         }
         d := {name: Trim(this.eName.Value), kind: (UI.SegGet(this.seg) = 2) ? "light" : "dark"
@@ -10709,7 +11130,7 @@ class ThemeDlg {
             v := LTrim(Trim(pair[2].Value), "#")
             if v != "" && !Th.IsHex(v) {
                 if !quiet
-                    Toast("Цвета — в формате RRGGBB, например 1E1E1E")
+                    Toast("Цвета - в формате RRGGBB, например 1E1E1E")
                 return 0
             }
             d.%k% := (v = "") ? "" : Integer("0x" v)
@@ -11413,7 +11834,7 @@ class MyBinds {
         if this.capIH
             return
         this.capStep := i
-        Toast("Нажмите клавишу или сочетание (Esc — отмена)", 2500)
+        Toast("Нажмите клавишу или сочетание (Esc - отмена)", 2500)
         Suspend(true)
         ih := InputHook("")
         ih.KeyOpt("{All}", "NS")
@@ -11486,7 +11907,7 @@ class MyBinds {
             return
         if !Clicker.Active() {
             if test
-                Toast("Тест отменён — окно GTA V не активно")
+                Toast("Тест отменён - окно GTA V не активно")
             return
         }
         this.running := true
@@ -11567,7 +11988,8 @@ class MyBinds {
     static AddE(cs*) {
         for c in cs
             this.editor.Push(c)
-        this.AddC(cs*)
+        ; Refresh owns editor visibility, including the empty-list case.
+        Settings.pg.Push(cs*)
     }
 
     static BuildUI() {
@@ -11587,7 +12009,7 @@ class MyBinds {
         UI.Font_(g, "s10 norm", Th.s.dim)
         this.emptyL := g.Add("Text", "x498 y300 w322 h60 Center Background" Th.s.card
             , "Нажмите «Новый бинд», впишите текст`nи назначьте клавишу")
-        this.AddC(this.emptyL)
+        Settings.pg.Push(this.emptyL)
 
         e := UI.Input(g, 498, 166, 322, 32, "", "", false, Th.c.card)
         this.nameE := e.edit
@@ -11610,7 +12032,7 @@ class MyBinds {
             dn := UI.Btn(g, 771, y, 22, 26, "↓", MyBinds.StepMove.Bind(MyBinds, i, 1), "g", Th.c.card)
             dl := UI.Btn(g, 796, y, 24, 26, "", MyBinds.StepDel.Bind(MyBinds, i), "g", Th.c.card, "close")
             this.rows.Push({type: tb, val: ve.edit, frame: ve.frame, up: up, dn: dn, del: dl})
-            this.AddC(tb, ve.frame, ve.edit, up, dn, dl)
+            Settings.pg.Push(tb, ve.frame, ve.edit, up, dn, dl)
         }
 
         this.addStepBtn := UI.Btn(g, 498, 518, 96, 30, "Шаг", () => MyBinds.StepAdd(), "g", Th.c.card, "plus")
@@ -11647,7 +12069,7 @@ class MyBinds {
                     r.val.Value := stp.v
                 r.val.Enabled := !this.NoVal.Has(stp.t)
                 cue := stp.t = "wait" ? "500" : stp.t = "chat" ? "/команда" : stp.t = "key" ? "Ctrl+C или F5"
-                    : this.NoVal.Has(stp.t) ? "—" : "Приветствую"
+                    : this.NoVal.Has(stp.t) ? "-" : "Приветствую"
                 DllCall("SendMessageW", "Ptr", r.val.Hwnd, "UInt", 0x1501, "Ptr", 1, "Str", cue)
             }
             if has {
@@ -11886,7 +12308,7 @@ class MyBinds {
             return
         if !this.Save()
             return
-        Toast("Переключитесь в игру — бинд сработает через 3 секунды", 2800)
+        Toast("Переключитесь в игру - бинд сработает через 3 секунды", 2800)
         SetTimer(() => MyBinds.Exec(b, true), -3000)
     }
 }
@@ -12241,7 +12663,7 @@ class Pgo {
     }
 }
 
-; ── фото одежды: качаем через wsrv.nl (отдаёт JPEG — его понимает GDI+, а WebP с CDN — нет) ──
+; ── фото одежды: качаем через wsrv.nl (отдаёт JPEG - его понимает GDI+, а WebP с CDN - нет) ──
 class PgoImg {
     static bmps := Map(), order := [], queue := [], active := [], failed := Map()
     static tm := 0, redraw := 0, MAX := 260
@@ -12394,12 +12816,12 @@ class PgoPage {
     static Build() {
         S := Settings, g := S.g
         S.pg := []
-        S.pg.Push(UI.Label(g, S.X0, 56, 420, 30, "ПГО · Одежда", Th.s.hi, "s15 bold"))
+        S.pg.Push(UI.Label(g, S.X0, 56, 280, 30, "ПГО · Одежда", Th.s.hi, "s15 bold"))
         bottomY := S.H - S.STRIP
         this.sub := S.Lbl(S.X0, bottomY + 1, 430, S.STRIP - 1, "", UI.DIM, "s10 norm", UI.BAR)
-        this.autoToggle := UI.Toggle(g, 666, bottomY + 3, 170, 28, "Автообновление", Pgo.autoUpdate, Th.c.bar, () => PgoPage.ToggleAuto())
+        this.autoToggle := UI.Toggle(g, 510, 54, 170, 34, "Автообновление", Pgo.autoUpdate, Th.c.bg, () => PgoPage.ToggleAuto())
         S.pg.Push(this.autoToggle)
-        this.upd := UI.Btn(g, 690, 54, 146, 34, "Обновить", () => PgoPage.Update(), "o", Th.c.bg, "reload")
+        this.upd := UI.Btn(g, 690, 54, 146, 34, "Обновить", () => PgoPage.Update(), "io", Th.c.bg, "reload")
         S.pg.Push(this.upd)
 
         sf := g.Add("Text", "x220 y96 w422 h38 +0xE +0x100", "")
@@ -12425,7 +12847,8 @@ class PgoPage {
         this.filterBtn := UI.Btn(g, 798, 96, 38, 38, "", () => PgoPage.ToggleFilters(), "io", Th.c.bg, "filters")
         S.pg.Push(this.filterBtn)
         this.filtersOpen := false
-        this.panel := UI.Card(g, 426, 142, 410, 182)
+        ; Keep the floating menu independent of the animated catalog beneath it.
+        this.panel := UI.Card(g, 426, 142, 410, 182, "", "", false)
         this.panel.Opt("+0x100")
         this.sSeg := UI.Seg(g, 440, 190, 382, 32, ["Все", "Можно", "Нельзя"], this.state, Th.c.card)
         for c in [this.gSeg, this.sSeg] {
@@ -12438,7 +12861,7 @@ class PgoPage {
         ch.OnEvent("Click", (*) => PgoPage.ChipClick())
         ch.OnEvent("DoubleClick", (*) => PgoPage.ChipClick())
         this.chips := ch
-        label := UI.Label(g, 440, 152, 248, 30, "Ношение в госструктурах", Th.s.txt, "s10 bold", Th.s.card)
+        label := UI.Label(g, 440, 152, 248, 30, "Ношение в госструктурах", Th.s.txt, "s10 bold", Th.s.card, false)
         reset := UI.Btn(g, 712, 152, 110, 30, "Сбросить", () => PgoPage.ResetFilters(), "o", Th.c.card)
         this.filterRow := [this.panel, label, this.sSeg, reset, ch]
         for c in this.filterRow
@@ -12489,9 +12912,11 @@ class PgoPage {
     }
 
     static ResetFilters() {
+        if this.cat = "" && this.state = 1
+            return
         this.cat := "", this.state := 1
         UI.SegSet(this.sSeg, 1)
-        this.Refilter()
+        this.Refilter(true)
     }
 
     static LayoutFilters() {
@@ -12500,8 +12925,6 @@ class PgoPage {
         this.ChipsDraw()
         for c in this.filterRow
             c.Visible := this.filtersOpen
-        if !this.filtersOpen
-            this.cv.Redraw()
     }
 
     static OnShow() {
@@ -12552,12 +12975,13 @@ class PgoPage {
         if ng = this.g && ns = this.state
             return
         this.g := ng, this.state := ns
-        this.Refilter()
+        this.Refilter(true)
     }
 
-    static Refilter() {
+    static Refilter(filterOnly := false) {
         if !this.cv
             return
+        oldCount := this.list.Length
         words := []
         for w in StrSplit(Pgo.Low(Trim(this.q.Value)), " ", "`t") {
             if w != ""
@@ -12591,19 +13015,29 @@ class PgoPage {
         }
         this.counts[""] := all
         this.off := 0, this.hot := 0
-        this.SearchDraw()
-        if this.Visible()
-            this.LayoutFilters()
-        this.Draw()
+        if !filterOnly
+            this.SearchDraw()
+        else if oldCount != this.list.Length && this.q.Value = ""
+            this.SearchDraw(true)
+        if this.Visible() && this.filtersOpen
+            this.ChipsDraw()
+        this.Draw(filterOnly)
     }
 
     ; ── поиск ──
-    static SearchDraw() {
+    static SearchDraw(countOnly := false) {
         if !this.sf
             return
         this.sf.GetPos(, , &pw, &ph)
         st := {focus: this.qFocus, count: this.list.Length, text: this.q.Value, alt: ""}
-        Gfx.SetImage(this.sf, Gfx.SearchBitmap(pw, ph, st))
+        hb := Gfx.SearchBitmap(pw, ph, st)
+        Gfx.SetImage(this.sf, hb, countOnly)
+        if countOnly {
+            rc := Buffer(16)
+            NumPut("Int", Gfx.Px(pw) - Round(st.reserve), "Int", 0, "Int", Gfx.Px(pw), "Int", Gfx.Px(ph), rc)
+            DllCall("RedrawWindow", "Ptr", this.sf.Hwnd, "Ptr", rc, "Ptr", 0, "UInt", 0x101)
+            return
+        }
         FitSearchEdit(this.sf, this.q, st)
         this.q.Redraw()
     }
@@ -12675,10 +13109,10 @@ class PgoPage {
 
     static ChipClick() {
         i := this.ChipAt()
-        if !i
+        if !i || this.cat = Pgo.CATS[i][1]
             return
         this.cat := Pgo.CATS[i][1]
-        this.Refilter()
+        this.Refilter(true)
     }
 
     ; ── сетка карточек ──
@@ -12698,7 +13132,7 @@ class PgoPage {
         return Max(0, rows * (g.ch + g.gap) - Gfx.Px(ph))
     }
 
-    static Draw() {
+    static Draw(deferPaint := false) {
         if !this.Visible()
             return
         this.cv.GetPos(, , &pw, &ph)
@@ -12707,7 +13141,8 @@ class PgoPage {
         st := {list: this.list, off: this.off, hot: this.hot, rects: [], loading: loading}
         hb := Gfx.Render(pw, ph, (cx) => PgoPage.PaintGrid(cx, st))
         this.gridSt := st
-        Gfx.SetImage(this.cv, hb)
+        ; Let the running snow timer present the new grid without a bare frame.
+        Gfx.SetImage(this.cv, hb, deferPaint && Winter.enabled)
         static frame := () => PgoPage.Draw()
         if loading
             SetTimer(frame, -50)
@@ -12716,7 +13151,7 @@ class PgoPage {
     static PaintGrid(cx, st) {
         s := cx.s, gr := cx.gr
         if !st.loading && !st.list.Length {
-            msg := !Pgo.items.Length ? "Каталог ещё не загружен — нажми «Обновить»" : "Ничего не нашлось. Попробуй другое слово или сними фильтр"
+            msg := !Pgo.items.Length ? "Каталог ещё не загружен - нажми «Обновить»" : "Ничего не нашлось. Попробуй другое слово или сними фильтр"
             Gfx.CardBase(cx)
             Gfx.TextIn(gr, cx.fm, msg, 0, 0, cx.w, cx.h, Th.c.dim2)
             return
@@ -12800,7 +13235,7 @@ class PgoPage {
             SetTimer(this.tm, 0)
             if which = "grid" && this.hot {
                 this.hot := 0
-                this.Draw()
+                this.Draw(true)
             }
             if which = "chips" && this.chipHot {
                 this.chipHot := 0
@@ -12823,7 +13258,7 @@ class PgoPage {
             a := this.At()
             if a != this.hot {
                 this.hot := a
-                this.Draw()
+                this.Draw(true)
             }
         }
     }
@@ -12843,7 +13278,7 @@ class PgoPage {
             d -= 0x10000
         this.off := Min(Max(this.off - d / 120 * 110 * A_ScreenDPI / 96, 0), this.MaxOff())
         this.hot := 0
-        this.Draw()
+        this.Draw(true)
         return 0
     }
 }
@@ -12872,8 +13307,8 @@ class PgoDlg {
         UI.Btn(g, W - 54, 28, 28, 28, "", () => PgoDlg.Close(), "ghost", Th.c.card, "close")
         this.big := g.Add("Text", "x26 y78 w330 h330 +0xE", "")
         this.info := g.Add("Text", "x372 y78 w322 h270 +0xE", "")
-        UI.Btn(g, 372, 360, 322, 40, "Открыть на вики", () => Run(Pgo.WikiUrl(PgoDlg.it, PgoDlg.k)), "o", Th.c.card, "search")
-        UI.Label(g, 26, 420, 668, 22, "ВСЕ ЦВЕТА — нажми, чтобы посмотреть", Th.s.dim, "s9 bold", Th.s.card)
+        UI.Btn(g, 372, 360, 322, 40, "Открыть на вики", () => Run(Pgo.WikiUrl(PgoDlg.it, PgoDlg.k)), "p", Th.c.card, "search")
+        UI.Label(g, 26, 420, 668, 22, "ВСЕ ЦВЕТА - нажми, чтобы посмотреть", Th.s.dim, "s9 bold", Th.s.card)
         tx := g.Add("Text", "x26 y446 w668 h88 +0xE +0x100", "")
         tx.OnEvent("Click", (*) => PgoDlg.TexClick())
         tx.OnEvent("DoubleClick", (*) => PgoDlg.TexClick())
@@ -12992,7 +13427,7 @@ class PgoDlg {
         }
         total := this.it.x.Length * (d + gap) - gap
         if total > cx.w
-            Gfx.TextRY(gr, Gfx.F(cx, 10), "колёсико — ещё цвета", cx.w, d + 2 * s, cx.h - d - 2 * s, Th.c.dim2)
+            Gfx.TextRY(gr, Gfx.F(cx, 10), "колёсико - ещё цвета", cx.w, d + 2 * s, cx.h - d - 2 * s, Th.c.dim2)
     }
 
     static TexClick() {
