@@ -9,7 +9,7 @@ if A_Args.Length = 2 && A_Args[1] = "--watch-update" && SubStr(A_ScriptFullPath,
     Updater.Watch(Integer(A_Args[2]))
     ExitApp()
 }
-APP_VERSION := "1.7.6"
+APP_VERSION := "1.8.9"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -662,6 +662,10 @@ class Th {
             return 0
         d := {id: id, name: f[1], kind: (f[2] = "light") ? "light" : "dark"
             , bg: Integer("0x" f[3]), acc: Integer("0x" f[4])}
+        if f.Has(8) && f[8] = "hc"
+            d.hc := true
+        if f.Has(9) && f[9] != ""
+            d.previousTheme := f[9]
         for i, k in this.OvKeys {
             v := f.Has(4 + i) ? f[4 + i] : ""
             d.%k% := this.IsHex(v) ? Integer("0x" v) : ""
@@ -673,6 +677,10 @@ class Th {
         out := Format("{}|{}|{:06X}|{:06X}", StrReplace(d.name, "|", "/"), d.kind, d.bg, d.acc)
         for k in this.OvKeys
             out .= "|" ((d.HasProp(k) && IsInteger(d.%k%)) ? Format("{:06X}", d.%k%) : "")
+        if (d.HasProp("hc") && d.hc) || d.HasProp("previousTheme")
+            out .= (d.HasProp("hc") && d.hc) ? "|hc" : "|"
+        if d.HasProp("previousTheme")
+            out .= "|" d.previousTheme
         return out
     }
 
@@ -769,8 +777,17 @@ class Th {
     }
 
     static Choose(id) {
-        if this.busy || id != this.id
-            this.Reapply(id)
+        if !this.busy && id = this.id
+            return
+        d := this.Find(id)
+        if !d
+            return
+        if d.HasProp("previousTheme") && id != this.id && d.previousTheme != this.id {
+            d.previousTheme := this.id
+            if !this.Save(d)
+                return
+        }
+        SetTimer(() => Th.Activate(d), -1)
     }
 
     static Reapply(id) {
@@ -2882,6 +2899,14 @@ class Gfx {
         case "back":
             Ls(19, 12, 5, 12)
             Pl([10.5, 6.5, 5, 12, 10.5, 17.5])
+        case "link":
+            this.Arc(gr, ox + 11.5*k, oy + 2.5*k, 10*k, 225, 180, col, lw)
+            this.Arc(gr, ox + 2.5*k, oy + 11.5*k, 10*k, 45, 180, col, lw)
+            Ls(13, 4, 9.5, 7.5)
+            Ls(20, 11, 16.5, 14.5)
+            Ls(4, 13, 7.5, 9.5)
+            Ls(11, 20, 14.5, 16.5)
+            Ls(8, 16, 16, 8)
         case "download":
             Ls(12, 4, 12, 15)
             Pl([7, 10.5, 12, 15.5, 17, 10.5])
@@ -9529,8 +9554,8 @@ class TrgPage {
                     rows.Push({tx:"Удалить только раздел…", ic:"trash", on:false, fn:() => this.DeleteSection(false)})
                 rows.Push({tx:"Удалить раздел с триггерами…", ic:"trash", on:false, fn:() => this.DeleteSection(true)})
             }
-            rows.Push({tx:"Экспорт JSON", ic:"upload", sep:true, on:false, fn:() => this.SaveConfig()})
-            rows.Push({tx:"Импорт JSON", ic:"download", on:false, fn:() => TrgCfg.Open()})
+            rows.Push({tx:this.Scoped() ? "Экспорт раздела в JSON" : "Экспорт JSON", ic:"upload", sep:true, on:false, fn:() => this.SaveConfig()})
+            rows.Push({tx:this.Scoped() ? "Импорт JSON в раздел" : "Импорт JSON", ic:"download", on:false, fn:() => TrgCfg.Open()})
         }
         CatMenu.Show(Settings.g, this.bSave, rows, 352)
     }
@@ -9684,29 +9709,39 @@ class TrgPage {
         }
     }
 
-    static ExportJson() {
-        out := '{`n  "app": "MJBinder",`n  "version": 1,`n  "triggers": [`n'
-        n := TrgStore.All.Length
-        for i, it in TrgStore.All {
+    static Scoped() => this.sec != "" && this.sec != "*"
+
+    static ExportJson(&count := 0) {
+        out := '{`n  "app": "MJBinder",`n  "version": 1,`n'
+        if this.Scoped()
+            out .= '  "section": ' Json.Q(this.sec) ',`n'
+        out .= '  "triggers": [`n'
+        count := 0
+        for it in TrgStore.All {
+            if this.Scoped() && !this.InSec(it)
+                continue
+            if count++
+                out .= ",`n"
             out .= '    {"cat": ' Json.Q(it.cat) ', "trig": ' Json.Q(it.trig) ', "txt": ' Json.Q(it.txt) ', "female": ' Json.Q(it.female)
                 . ', "custom": ' (it.custom ? "true" : "false") ', "off": ' (it.off ? "true" : "false")
                 . ', "fav": ' (Cfg.IsFav(it) ? "true" : "false") ', "sendNow": ' (it.sendNow ? "true" : "false")
                 . ', "ocat": ' Json.Q(it.o.cat) ', "otrig": ' Json.Q(it.o.trig)
-                . ', "fn": ' (it.fn ? "true" : "false") "}" (i < n ? "," : "") "`n"
+                . ', "fn": ' (it.fn ? "true" : "false") "}"
         }
-        return out "  ]`n}`n"
+        return out "`n  ]`n}`n"
     }
 
     static SaveConfig() {
         Settings.g.Opt("+OwnDialogs")
-        f := FileSelect("S16", A_Desktop "\config_triggers.json", "Сохранить конфиг триггеров", "Конфиг (*.json)")
+        suffix := this.Scoped() ? "_" RegExReplace(this.sec, '[\\/:*?"<>|\x00-\x1F]', "_") : ""
+        f := FileSelect("S16", A_Desktop "\config_triggers" suffix ".json", "Сохранить конфиг триггеров", "Конфиг (*.json)")
         if f = ""
             return
         if !RegExMatch(f, "i)\.json$")
             f .= ".json"
         try {
-            WriteTextFile(f, this.ExportJson(), "UTF-8-RAW")
-            Toast("Конфиг сохранён: " TrgStore.All.Length " " Plural(TrgStore.All.Length, "триггер", "триггера", "триггеров"))
+            WriteTextFile(f, this.ExportJson(&count), "UTF-8-RAW")
+            Toast("Конфиг сохранён: " count " " Plural(count, "триггер", "триггера", "триггеров"))
         } catch {
             Toast("Не удалось сохранить файл")
         }
@@ -9717,12 +9752,18 @@ class TrgPage {
         list := (data is Map) ? data.Get("triggers", "") : data
         if !(list is Array)
             throw Error("нет списка triggers")
+        section := data is Map ? data.Get("section", "") : ""
+        if !(section is String) || section = "*" || (section != "" && this.Scoped() && section != this.sec)
+            throw Error("Файл предназначен для другого раздела")
         out := []
+        out.section := this.Scoped() ? this.sec : section
         for e in list {
             if !(e is Map)
                 throw Error("Некорректная запись №" A_Index)
             trig := Trim(String(e.Get("trig", "")))
             cat := Trim(String(e.Get("cat", "")))
+            if out.section != "" && (out.section = "Избранное" ? !e.Get("fav", false) : cat != out.section)
+                continue
             txt := String(e.Get("txt", "")), female := String(e.Get("female", ""))
             problem := TrgStore.FieldError(cat, trig, txt, female, female != "")
             if problem != ""
@@ -9735,12 +9776,22 @@ class TrgPage {
     }
 
     static Import(list, replace) {
+        section := list.HasProp("section") ? list.section : ""
+        if (this.Scoped() && section != this.sec) || (section != "" && !list.Length)
+            return false
         items := []
-        if replace {
+        if replace && section != "Избранное" {
             seen := Map()
             for e in list {
                 if e.off
                     continue
+                if section != "" {
+                    other := TrgStore.Find(e.trig)
+                    if other && other.cat != section {
+                        Toast("Триггер " e.trig " уже есть в разделе «" other.cat "». Замена отменена", 3500)
+                        return false
+                    }
+                }
                 key := StrLower(e.trig), alt := StrLower(ConvLayout(e.trig))
                 if seen.Has(key) || (alt != "" && seen.Has(alt)) {
                     Toast("Повторяющийся триггер: " e.trig, 3000)
@@ -9754,20 +9805,47 @@ class TrgPage {
             for key, it in TrgStore.Hidden
                 items.Push(it)
         }
-        result := TrgStore.Change(items, () => this.ImportItems(list, replace), true)
+        result := TrgStore.Change(items, () => this.ImportItems(list, replace, section), true)
         if !result
             return false
         Settings.HsRefresh()
         this.ClearSelection()
-        this.sec := ""
         this.Refresh()
         return result
     }
 
-    static ImportItems(list, replace) {
+    static ImportItems(list, replace, section) {
         added := 0, upd := 0, skip := 0
-        if replace
-            this.ImportReplace(list, &added, &upd)
+        if section = "Избранное" {
+            favorites := replace ? Map() : Cfg.Favs.Clone()
+            for e in list {
+                key := e.cat "|" e.trig
+                found := false
+                for it in TrgStore.All {
+                    if (it.cat "|" it.trig) == key {
+                        favorites[key] := true
+                        found := true
+                        upd += 1
+                        break
+                    }
+                }
+                if !found {
+                    if TrgStore.Find(e.trig) {
+                        if replace {
+                            Toast("Конфликт триггера " e.trig ". Избранное не изменено", 3500)
+                            return false
+                        }
+                        skip += 1
+                        continue
+                    }
+                    TrgStore.NewCustom(e.cat, e.trig, e.txt, e.female, e.sendNow, e.off)
+                    favorites[key] := true
+                    added += 1
+                }
+            }
+            Cfg.Favs := favorites
+        } else if replace
+            this.ImportReplace(list, section, &added, &upd)
         else
             this.ImportMerge(list, &added, &skip)
         return [added, upd, skip]
@@ -9788,19 +9866,26 @@ class TrgPage {
         }
     }
 
-    static ImportReplace(list, &added, &upd) {
+    static ImportReplace(list, section, &added, &upd) {
         for it in TrgStore.All.Clone() {
+            if section != "" && it.cat != section
+                continue
+            if Cfg.IsFav(it)
+                Cfg.Favs.Delete(it.cat "|" it.trig)
             if it.custom
                 TrgStore.Remove(it)
         }
-        Cfg.Favs := Map()
+        if section = ""
+            Cfg.Favs := Map()
         built := Map()
-        for it in TrgStore.All
-            built[it.o.cat "|" it.o.trig] := it
+        for it in TrgStore.All {
+            if section = "" || it.cat = section
+                built[it.o.cat "|" it.o.trig] := it
+        }
         used := Map()
         for e in list {
             key := (e.ocat != "" ? e.ocat : e.cat) "|" (e.otrig != "" ? e.otrig : e.trig)
-            if !e.custom && !built.Has(key) && TrgStore.Hidden.Has(key)
+            if !e.custom && !built.Has(key) && TrgStore.Hidden.Has(key) && (section = "" || TrgStore.Hidden[key].cat = section)
                 built[key] := TrgStore.RestoreDeleted(key)
             it := (!e.custom && built.Has(key) && !used.Has(key)) ? built[key] : 0
             if it {
@@ -10402,7 +10487,8 @@ class TrgCfg {
         W := 430
         H := 424
         this.g := g
-        UI.Label(g, 24, 18, 320, 34, "Загрузить конфиг", Th.s.hi, "s14 bold", Th.s.card)
+        this.section := TrgPage.sec
+        UI.Label(g, 24, 18, 320, 34, TrgPage.Scoped() ? "Импорт · " TrgPage.Short(this.section) : "Загрузить конфиг", Th.s.hi, "s14 bold", Th.s.card)
         UI.Btn(g, W - 52, 20, 28, 28, "", () => TrgCfg.Close(), "ghost", Th.c.card, "close")
 
         d := g.Add("Text", "x24 y68 w382 h104 +0xE +0x100", "")
@@ -10417,7 +10503,8 @@ class TrgCfg {
         UI.Label(g, 24, 244, 300, 18, "РЕЖИМ ЗАГРУЗКИ", Th.s.dim, "s9 bold", Th.s.card)
         grp := []
         UI.Radio(g, 24, 266, 382, 44, "Добавить к существующим", true, grp, "radio", Th.c.card)
-        this.rRep := UI.Radio(g, 24, 314, 382, 44, "Заменить все триггеры", false, grp, "radio", Th.c.card)
+        label := this.section = "Избранное" ? "Заменить избранное" : (TrgPage.Scoped() ? "Заменить триггеры раздела" : "Заменить все триггеры")
+        this.rRep := UI.Radio(g, 24, 314, 382, 44, label, false, grp, "radio", Th.c.card)
         this.bGo := UI.Btn(g, 24, 372, 150, 40, "Загрузить", () => TrgCfg.Go(), "p", Th.c.card)
         UI.Btn(g, 184, 372, 96, 40, "Отмена", () => TrgCfg.Close(), "g", Th.c.card)
 
@@ -10470,11 +10557,14 @@ class TrgCfg {
             return
         }
         if list.Length = 0 {
-            Toast("В файле нет триггеров")
+            Toast(TrgPage.Scoped() ? "В файле нет триггеров раздела «" this.section "»" : "В файле нет триггеров")
             return
         }
         SplitPath(path, &name)
         this.data := list
+        UI.TogTxt[this.rRep.Hwnd] := list.section = "Избранное" ? "Заменить избранное" : (list.section != "" ? "Заменить раздел «" TrgPage.Short(list.section) "»" : "Заменить все триггеры")
+        UI.TogDraw(this.rRep)
+        UI.BtnSet(this.bGo, "Загрузить", "", "p")
         this.file := name
         this.cnt := list.Length
         this.sure := false
@@ -10496,11 +10586,16 @@ class TrgCfg {
             UI.BtnSet(this.bGo, "Точно заменить?", "", "d")
             return
         }
+        if this.section != TrgPage.sec
+            return Toast("Раздел изменился. Откройте импорт заново")
+        section := this.data.section
         res := TrgPage.Import(this.data, rep)
         if !res
             return
         this.Close()
-        if rep
+        if section = "Избранное"
+            Toast("В избранном: " Cfg.Favs.Count " · пропущено: " res[3])
+        else if rep
             Toast("Заменено: " res[2] " готовых, " res[1] " своих")
         else
             Toast("Добавлено: " res[1] (res[3] ? " · пропущено (уже есть): " res[3] : ""))
@@ -11399,6 +11494,14 @@ class ThemePage {
     }
 
     static ResetAppearance() {
+        current := Th.Find(Th.id)
+        if current && current.HasProp("previousTheme") {
+            previous := Th.Find(current.previousTheme)
+            if !previous || previous.id = current.id
+                previous := Th.Find("majestic")
+            SetTimer(() => Th.Activate(previous, "Применена тема «" previous.name "»"), -1)
+            return
+        }
         if !SaveSettings(path => this.ClearAppearance(path), "сброс оформления")
             return
         UI.Font := PickFont()
@@ -11505,8 +11608,9 @@ class ThemePage {
         ch.OnEvent("DoubleClick", (*) => ThemePage.ChipClick())
         this.chips := ch
         S.pg.Push(ch)
-        S.pg.Push(UI.Btn(g, 664, 126, 82, 32, "Импорт", () => ThemePage.ImportTheme(), "io", Th.c.bg))
-        S.pg.Push(UI.Btn(g, 754, 126, 82, 32, "Своя", () => ThemeDlg.Open(), "p", Th.c.bg))
+        this.shareBtn := UI.Btn(g, 644, 126, 116, 32, "Поделиться", () => ThemePage.Share(), "io", Th.c.bg, "link")
+        S.pg.Push(this.shareBtn)
+        S.pg.Push(UI.Btn(g, 768, 126, 68, 32, "Своя", () => ThemeDlg.Open(), "p", Th.c.bg))
         cv := g.Add("Text", Format("x220 y168 w{} h350 +0xE +0x100", S.CW + Gfx.GridGutter), "")
         cv.OnEvent("Click", (*) => ThemePage.CvClick())
         cv.OnEvent("DoubleClick", (*) => ThemePage.CvClick())
@@ -11753,42 +11857,149 @@ class ThemePage {
 
     static OnShow() => this.ApplySub(this.sub)
 
+    static Share() {
+        rows := [{tx:"Экспорт текущей темы", ic:"upload", on:false, fn:() => this.ExportTheme()}
+            , {tx:"Экспорт всех моих тем", ic:"upload", on:false, fn:() => this.ExportTheme(true)}
+            , {tx:"Импорт тем", ic:"download", on:false, fn:() => this.ImportTheme()}]
+        CatMenu.Show(Settings.g, this.shareBtn, rows, 260)
+    }
+
+    static ThemeJson(d) {
+        out := '{`n  "name": ' Json.Q(d.name) ',`n  "kind": ' Json.Q(d.kind)
+        out .= ',`n  "hc": ' ((d.HasProp("hc") && d.hc) ? "true" : "false")
+        for k in Th.OvKeys
+            out .= ',`n  "' k 'Auto": ' (ThemeDlg.Hex(d, k) = "" ? "true" : "false")
+        for k, v in Th.Pal(d).OwnProps()
+            out .= ',`n  "' (k = "acc" ? "accent" : k) '": "' Format("{:06X}", v) '"'
+        return out "`n}`n"
+    }
+
+    static CollectionJson() {
+        entries := "", active := 1, count := 0
+        for theme in Th.All() {
+            if !theme.HasProp("custom") && !theme.HasProp("edited")
+                continue
+            count += 1
+            if theme.id = Th.id
+                active := count
+            entries .= (count > 1 ? ",`n" : "") this.ThemeJson(theme)
+        }
+        return count ? '{"active": ' active ', "themes": [`n' entries '`n]}`n' : ""
+    }
+
+    static ExportTheme(allThemes := false) {
+        d := Th.Find(Th.id)
+        if !d
+            return Toast("Не удалось найти текущую тему")
+        data := allThemes ? this.CollectionJson() : this.ThemeJson(d)
+        if data = ""
+            return Toast("Нет созданных или изменённых тем")
+        Settings.g.Opt("+OwnDialogs")
+        name := allThemes ? "themes" : RegExReplace(d.name, '[\\/:*?"<>|\x00-\x1F]', "_")
+        f := FileSelect("S16", A_Desktop "\MJBinder_" name ".json", "Экспорт тем", "Тема (*.json)")
+        if f = ""
+            return
+        if !RegExMatch(f, "i)\.json$")
+            f .= ".json"
+        try {
+            WriteTextFile(f, data, "UTF-8-RAW")
+            Toast(allThemes ? "Коллекция тем сохранена" : "Тема сохранена: " d.name)
+        } catch as e {
+            Toast("Не удалось сохранить тему: " e.Message, 3200)
+        }
+    }
+
     static ImportTheme() {
         Settings.g.Opt("+OwnDialogs")
-        f := FileSelect(1, A_Desktop, "Импорт темы", "Тема (*.json; *.ini; *.txt)")
+        f := FileSelect(1, A_Desktop, "Импорт тем", "Темы (*.json; *.ini; *.txt)")
         if f = ""
             return
         try {
-            raw := FileRead(f, "UTF-8")
-            m := Map()
-            if RegExMatch(LTrim(raw), "^\{") {
-                for k, v in Json.Parse(raw)
-                    m[StrLower(k)] := String(v)
-            } else {
-                for ln in StrSplit(raw, "`n", "`r") {
-                    p := InStr(ln, "=")
-                    if p
-                        m[StrLower(Trim(SubStr(ln, 1, p - 1)))] := Trim(SubStr(ln, p + 1))
-                }
-            }
-            name := Trim(m.Get("name", ""))
-            kind := (StrLower(m.Get("kind", m.Get("type", "dark"))) = "light") ? "light" : "dark"
-            bg := LTrim(m.Get("bg", m.Get("background", "")), "#")
-            acc := LTrim(m.Get("accent", m.Get("acc", "")), "#")
-            if name = "" || !Th.IsHex(bg) || !Th.IsHex(acc)
-                throw Error("нужны поля name, bg и accent (цвета в формате RRGGBB)")
+            this.ImportData(FileRead(f, "UTF-8"))
         } catch as e {
-            Toast("Не удалось импортировать тему: " e.Message, 3200)
-            return
+            Toast("Не удалось импортировать темы: " e.Message, 3200)
         }
+    }
+
+    static ImportData(raw) {
+        data := RegExMatch(LTrim(raw), "^\{") ? Json.Parse(raw) : raw
+        collection := data is Map && data.Has("themes")
+        entries := collection ? data["themes"] : [data]
+        if !(entries is Array) || !entries.Length
+            throw Error("Нет списка тем")
+        active := collection ? data.Get("active", 1) : 1
+        seen := Map(), ids := Map(), added := [], target := ""
+        seen.CaseSense := "On"
+        for theme in Th.All() {
+            ids[theme.id] := true
+            seen[this.ThemeJson(theme)] := theme.id
+        }
+        stamp := A_TickCount
+        for i, entry in entries {
+            if collection && !(entry is Map)
+                throw Error("Некорректная тема №" i)
+            d := this.ParseTheme(entry)
+            signature := this.ThemeJson(d)
+            if seen.Has(signature) {
+                if i = active
+                    target := seen[signature]
+                continue
+            }
+            d.id := "u" stamp "_" i
+            while ids.Has(d.id)
+                d.id .= "1"
+            ids[d.id] := true
+            seen[signature] := d.id
+            d.previousTheme := Th.id
+            added.Push(d)
+            if i = active
+                target := d.id
+        }
+        if !added.Length {
+            if target != "" && target != Th.id
+                return Th.Choose(target)
+            return Toast("Все темы уже есть в списке")
+        }
+        if SaveSettings(path => this.WriteThemes(path, added), "импорт тем") {
+            if target = Th.id
+                Th.Reapply(target)
+            else
+                Th.Choose(target != "" ? target : added[1].id)
+        }
+    }
+
+    static WriteThemes(path, added) {
+        for d in added
+            IniWrite(Th.Enc(d), path, "Themes", d.id)
+    }
+
+    static ParseTheme(raw) {
+        m := Map()
+        if raw is Map || RegExMatch(LTrim(raw), "^\{") {
+            for k, v in (raw is Map ? raw : Json.Parse(raw))
+                m[StrLower(k)] := String(v)
+        } else {
+            for ln in StrSplit(raw, "`n", "`r") {
+                p := InStr(ln, "=")
+                if p
+                    m[StrLower(Trim(SubStr(ln, 1, p - 1)))] := Trim(SubStr(ln, p + 1))
+            }
+        }
+        name := Trim(m.Get("name", ""))
+        if RegExMatch(name, "[\r\n|]")
+            throw Error("Недопустимый символ в названии темы")
+        kind := (StrLower(m.Get("kind", m.Get("type", "dark"))) = "light") ? "light" : "dark"
+        bg := LTrim(m.Get("bg", m.Get("background", "")), "#")
+        acc := LTrim(m.Get("accent", m.Get("acc", "")), "#")
+        if name = "" || !Th.IsHex(bg) || !Th.IsHex(acc)
+            throw Error("нужны поля name, bg и accent (цвета в формате RRGGBB)")
         ov := Map()
         for k in Th.OvKeys {
-            v := LTrim(m.Get(k, ""), "#")
+            v := m.Get(k "auto", "0") = "1" ? "" : LTrim(m.Get(k, ""), "#")
             ov[k] := Th.IsHex(v) ? Integer("0x" v) : ""
         }
-        id := Th.AddCustom(name, kind, Integer("0x" bg), Integer("0x" acc), ov["side"], ov["card"], ov["bar"])
-        if id != ""
-            Th.Choose(id)
+        return {name:name, kind:kind, bg:Integer("0x" bg), acc:Integer("0x" acc)
+            , side:ov["side"], card:ov["card"], bar:ov["bar"], hc:m.Get("hc", "0") = "1"}
     }
 }
 
@@ -12206,6 +12417,10 @@ class ThemeDlg {
         }
         d := {name: Trim(this.eName.Value), kind: (UI.SegGet(this.seg) = 2) ? "light" : "dark"
             , bg: Integer("0x" bg), acc: Integer("0x" acc)}
+        if this.cur && this.cur.HasProp("hc") && this.cur.hc
+            d.hc := true
+        if this.cur && this.cur.HasProp("previousTheme")
+            d.previousTheme := this.cur.previousTheme
         for pair in [["side", this.eSide], ["card", this.eCard], ["bar", this.eBar]] {
             k := pair[1]
             v := LTrim(Trim(pair[2].Value), "#")
@@ -12726,6 +12941,7 @@ class ChatBinds {
 ; ===== Макросы: свой текст / команды на любую клавишу (как «Бинды» в S Tools) =====
 class MyBinds {
     static RowPitch := 118
+    static shareBtn := 0, editorShare := 0
     static items := [], reg := Binds.KeyMap(), sel := 0, saveTm := 0, dirty := false
     static MaxSteps := 7, MaxBinds := 50
     static Types := [["chat", "Команда в чат"], ["line", "Текст + Enter"], ["text", "Текст"], ["trigger", "Текст триггера"], ["open", "Открыть чат (T)"]
@@ -13149,6 +13365,187 @@ class MyBinds {
             Act_RepPlus()
     }
 
+    static Share(single := false) {
+        rows := []
+        if single
+            rows.Push({tx:"Экспорт этого макроса", ic:"upload", on:false, fn:() => this.ExportMacros(true)})
+        rows.Push({tx:"Экспорт всех макросов", ic:"upload", on:false, fn:() => this.ExportMacros(false)})
+        rows.Push({tx:"Импорт макросов", ic:"download", on:false, fn:() => this.ImportMacros()})
+        CatMenu.Show(Settings.g, single ? this.editorShare : this.shareBtn, rows, 260)
+    }
+
+    static MacroJson(b, share := false) {
+        out := '{"name":' Json.Q(b.name) ',"key":' Json.Q(b.key) ',"report":' (b.report ? "true" : "false") ',"steps":['
+        for i, step in b.steps {
+            out .= (i > 1 ? "," : "") '{"type":' Json.Q(step.t) ',"value":' Json.Q(step.v)
+            if share && step.t = "trigger" {
+                it := this.FindLinkedTrigger(step.v)
+                if !it
+                    throw Error("Не найден триггер: " step.v)
+                out .= ',"trigger":{"txt":' Json.Q(it.txt) ',"female":' Json.Q(it.female)
+                    . ',"sendNow":' (it.sendNow ? "true" : "false") '}'
+            }
+            out .= "}"
+        }
+        return out "]}"
+    }
+
+    static MacrosJson(items) {
+        out := '{"macros":[`n'
+        for i, b in items
+            out .= (i > 1 ? ",`n" : "") this.MacroJson(b, true)
+        return out "`n]}`n"
+    }
+
+    static ExportMacros(single) {
+        if !this.items.Length
+            return Toast("Нет макросов для экспорта")
+        items := single ? [this.Cur()] : this.items
+        name := single ? RegExReplace(items[1].name, '[\\/:*?"<>|\x00-\x1F]', "_") : "macros"
+        Settings.g.Opt("+OwnDialogs")
+        f := FileSelect("S16", A_Desktop "\MJBinder_" name ".json", "Экспорт макросов", "Макросы (*.json)")
+        if f = ""
+            return
+        if !RegExMatch(f, "i)\.json$")
+            f .= ".json"
+        try {
+            WriteTextFile(f, this.MacrosJson(items), "UTF-8-RAW")
+            Toast("Сохранено макросов: " items.Length)
+        } catch as err {
+            Toast("Не удалось сохранить макросы: " err.Message, 3200)
+        }
+    }
+
+    static SharedTrigger(key, step, pending) {
+        if !step.Has("trigger") {
+            if !this.FindLinkedTrigger(key)
+                throw Error("В старом файле нет текста триггера " key ". Сначала импортируйте триггер")
+            return key
+        }
+        source := step["trigger"], split := InStr(key, "|")
+        if !split || !(source is Map)
+            throw Error("Некорректная ссылка на триггер")
+        cat := SubStr(key, 1, split - 1), trig := SubStr(key, split + 1)
+        txt := source.Get("txt", ""), female := source.Get("female", ""), sendNow := source.Get("sendNow", 0)
+        if !(txt is String) || !(female is String) || !(sendNow is Integer) || (sendNow != 0 && sendNow != 1)
+            throw Error("Некорректные данные триггера " key)
+        problem := TrgStore.FieldError(cat, trig, txt, female, female != "")
+        if problem != ""
+            throw Error(problem)
+        loop {
+            suffix := A_Index = 1 ? "" : "_" A_Index
+            name := SubStr(trig, 1, 40 - StrLen(suffix)) suffix
+            candidate := cat "|" name
+            it := this.FindLinkedTrigger(candidate)
+            if !it
+                it := pending.Get(candidate, 0)
+            if !it {
+                pending[candidate] := {cat:cat, trig:name, txt:txt, female:female, sendNow:sendNow}
+                return candidate
+            }
+            if it.txt == txt && it.female == female && it.sendNow = sendNow
+                return candidate
+        }
+    }
+
+    static ParseMacros(raw) {
+        data := Json.Parse(raw)
+        list := data is Map ? data.Get("macros", "") : ""
+        if !(list is Array) || !list.Length
+            throw Error("Нет списка макросов")
+        seen := Map(), added := []
+        added.pending := Map()
+        added.pending.CaseSense := "On"
+        seen.CaseSense := "On"
+        for b in this.items
+            seen[this.MacroJson(b)] := true
+        for i, entry in list {
+            if !(entry is Map) || !(entry.Get("steps", "") is Array)
+                throw Error("Некорректный макрос №" i)
+            steps := entry["steps"]
+            if !steps.Length || steps.Length > this.MaxSteps
+                throw Error("В макросе №" i " должно быть от 1 до " this.MaxSteps " шагов")
+            name := entry.Get("name", ""), key := entry.Get("key", "")
+            if !(name is String) || !(key is String) || RegExMatch(name key, "\R")
+                throw Error("Некорректное название или клавиша макроса №" i)
+            b := {name:name, key:LatinKey.Normalize(key), on:false, report:entry.Get("report", false) = 1, steps:[]}
+            if b.key != "" && LatinKey.Parse(LatinKey.Pretty(b.key)) = ""
+                throw Error("Некорректная клавиша макроса №" i)
+            for j, step in steps {
+                if !(step is Map)
+                    throw Error("Некорректный шаг №" j)
+                t := step.Get("type", ""), v := step.Get("value", "")
+                if !RegExMatch(t, "^(chat|line|text|trigger|open|enter|key|wait)\z") || !(v is String) || RegExMatch(v, "\R")
+                    throw Error("Некорректный шаг №" j " в макросе №" i)
+                if t = "key" {
+                    v := LatinKey.Normalize(v)
+                    if LatinKey.Parse(v, true) = ""
+                        throw Error("Некорректная клавиша в макросе №" i ", шаг " j)
+                } else if t = "wait" {
+                    if Cfg.ReadDelay(v, "Шаг " j) < 0
+                        throw Error("Пауза вне диапазона 0–" Cfg.MaxDelay " мс в макросе №" i ", шаг " j)
+                } else if t = "trigger"
+                    v := this.SharedTrigger(v, step, added.pending)
+                b.steps.Push({t:t, v:v})
+            }
+            signature := this.MacroJson(b)
+            if seen.Has(signature)
+                continue
+            seen[signature] := true
+            added.Push(b)
+        }
+        if this.items.Length + added.Length > this.MaxBinds
+            throw Error("Недостаточно места. Свободно макросов: " (this.MaxBinds - this.items.Length))
+        return added
+    }
+
+    static ImportMacros() {
+        Settings.g.Opt("+OwnDialogs")
+        f := FileSelect(1, A_Desktop, "Импорт макросов", "Макросы (*.json)")
+        if f = ""
+            return
+        try this.ImportData(FileRead(f, "UTF-8"))
+        catch as err
+            Toast("Не удалось импортировать макросы: " err.Message, 3500)
+    }
+
+    static AddSharedTriggers(pending) {
+        created := []
+        for key, it in pending
+            created.Push(TrgStore.NewCustom(it.cat, it.trig, it.txt, it.female, it.sendNow, true))
+        return created
+    }
+
+    static ImportData(raw) {
+        added := this.ParseMacros(raw)
+        if !added.Length && !added.pending.Count
+            return Toast("Все макросы уже есть в списке")
+        if added.pending.Count {
+            created := TrgStore.Change([], () => this.AddSharedTriggers(added.pending))
+            if !created
+                return
+        }
+        oldCount := this.items.Length
+        this.items.Push(added*)
+        if !this.Save(false) {
+            this.items.Length := oldCount
+            if added.pending.Count
+                TrgStore.Batch(created)
+            return
+        }
+        if added.pending.Count {
+            Settings.HsRefresh()
+            TrgPage.Refresh()
+        }
+        this.Apply()
+        this.sel := 0
+        this.query.Value := ""
+        UI.SegSet(this.filterSeg, 1)
+        this.off := 1000000
+        this.Refresh()
+        Toast("Добавлено макросов: " added.Length ". Проверьте шаги и включите их вручную", 4500)
+    }
+
     ; ---------- интерфейс (вкладка «Макросы» в разделе «Бинды») ----------
     static AddC(cs*) {
         for c in cs {
@@ -13178,6 +13575,8 @@ class MyBinds {
         this.filterSeg.OnEvent("Click", (*) => MyBinds.FilterList())
         this.filterSeg.OnEvent("DoubleClick", (*) => MyBinds.FilterList())
         this.AddC(search.frame, search.edit, this.filterSeg)
+        this.shareBtn := UI.Btn(g, 708, 174, 128, 32, "Поделиться", () => MyBinds.Share(), "io", Th.c.bg, "link")
+        this.AddC(this.shareBtn)
         this.AddC(UI.Btn(g, 688, 130, 148, 36, "Новый макрос", () => MyBinds.New(), "p", Th.c.bg, "plus"))
         this.cv := g.Add("Text", "x220 y216 w616 h342 +0xE +0x100", "")
         this.cv.OnEvent("Click", (*) => MyBinds.Click())
@@ -13189,6 +13588,8 @@ class MyBinds {
     static BuildEditor() {
         g := Settings.g
         this.AddE(UI.Card(g, 220, 130, 616, 430, "НАСТРОЙКА МАКРОСА", ""))
+        this.editorShare := UI.Btn(g, 570, 134, 126, 26, "Поделиться", () => MyBinds.Share(true), "io", Th.c.card, "link")
+        this.AddE(this.editorShare)
         this.AddE(UI.Btn(g, 704, 134, 116, 26, "К списку", () => MyBinds.Back(), "g", Th.c.card, "back"))
         HotIf(HotCond("myBindEditor", (*) => Settings.g && Settings.cur = "binds" && Settings.bindTab = 2
             && MyBinds.sel && !CatMenu.visible && WinActive("ahk_id " Settings.g.Hwnd)))
