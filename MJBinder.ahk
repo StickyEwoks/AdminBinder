@@ -9,7 +9,7 @@ if A_Args.Length = 2 && A_Args[1] = "--watch-update" && SubStr(A_ScriptFullPath,
     Updater.Watch(Integer(A_Args[2]))
     ExitApp()
 }
-APP_VERSION := "1.8.9"
+APP_VERSION := "1.9.13"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -454,7 +454,7 @@ class Updater {
 }
 
 class AdminNotice {
-    static g := 0, restarting := false
+    static g := 0, restarting := false, startup := true, checkedPid := 0
 
     ; Query the process token, not the name of its Windows account or window title.
     static IsElevated(pid) {
@@ -478,13 +478,17 @@ class AdminNotice {
     }
 
     static Start() {
-        if !A_IsAdmin && this.IsElevated(ProcessExist("GTA5.exe"))
+        this.checkedPid := ProcessExist("GTA5.exe")
+        if !A_IsAdmin && this.IsElevated(this.checkedPid)
             this.Show()
         else
             this.ContinueStartup()
     }
 
     static ContinueStartup() {
+        if !this.startup
+            return
+        this.startup := false
         FirstRun.Show()
         if !FirstRun.g
             Updater.StartCheck()
@@ -1063,6 +1067,7 @@ class Cfg {
     static Dis := ""
     static DisGA := ""
     static DisZGA := ""
+    static DisCH := ""
     static X := 0, Y := 0, OverlayHidden := 0, OverlayOpacity := 80
     static Fraction := 7
     static Dimension := 222
@@ -1081,6 +1086,8 @@ class Cfg {
         return -1
     }
     static AllWindows := false
+    static ScannerKey := "", ScannerFlags := 29
+    static ReportKey := "", ReportSpeed := 2, ReportRes := "auto"
     static ClickerEnabled := false, ClickerKey := "XButton1", ClickerInterval := 100, ClickerMode := "hold"
     static Day := 0, Week := 0, Goal := 20
     static Goals := [20, 20, 20, 20, 20, 20, 20]
@@ -1172,6 +1179,7 @@ class Cfg {
         this.Dis := IniRead(INI_FILE, "Discord", "dis", this.Dis)
         this.DisGA := IniRead(INI_FILE, "Discord", "gadis", this.DisGA)
         this.DisZGA := IniRead(INI_FILE, "Discord", "zgadis", this.DisZGA)
+        this.DisCH := IniRead(INI_FILE, "Discord", "chdis", this.DisCH)
         this.X := ReadInt("Coords", "X", 0)
         this.Y := ReadInt("Coords", "Y", 0)
         this.OverlayHidden := ReadInt("Overlay", "Hidden", 0) = 1
@@ -1184,7 +1192,14 @@ class Cfg {
         this.MenuKey := LatinKey.Normalize(IniRead(INI_FILE, "App", "MenuKey", "Insert"))
         this.IssueDelay := Max(0, Min(this.MaxDelay, ReadInt("App", "IssueDelay", 3000)))
         this.AllWindows := ReadInt("App", "AllWindows", 0) = 1
+        this.ReportKey := LatinKey.Normalize(IniRead(INI_FILE, "ReportClicker", "Key", ""))
+        this.ReportSpeed := Max(1, Min(3, ReadInt("ReportClicker", "Speed", 2)))
+        this.ReportRes := IniRead(INI_FILE, "ReportClicker", "Res", "auto")
+        if !RegExMatch(this.ReportRes, "^[1-9]\d{2,4}x[1-9]\d{2,4}$")
+            this.ReportRes := "auto"
         this.ClickerEnabled := ReadInt("Clicker", "Enabled", 0) = 1
+        this.ScannerFlags := ReadInt("Scanner", "Flags", 29) & 31
+        this.ScannerKey := LatinKey.Normalize(IniRead(INI_FILE, "Scanner", "Key", ""))
         this.ClickerKey := LatinKey.Normalize(IniRead(INI_FILE, "Clicker", "Key", "XButton1"))
         this.ClickerInterval := Max(10, Min(10000, ReadInt("Clicker", "Interval", 100)))
         this.ClickerMode := IniRead(INI_FILE, "Clicker", "Mode", "hold") = "toggle" ? "toggle" : "hold"
@@ -1218,6 +1233,7 @@ class Cfg {
         IniWrite(this.Dis, path, "Discord", "dis")
         IniWrite(this.DisGA, path, "Discord", "gadis")
         IniWrite(this.DisZGA, path, "Discord", "zgadis")
+        IniWrite(this.DisCH, path, "Discord", "chdis")
         IniWrite(this.X, path, "Coords", "X")
         IniWrite(this.Y, path, "Coords", "Y")
         IniWrite(this.OverlayHidden, path, "Overlay", "Hidden")
@@ -1229,14 +1245,21 @@ class Cfg {
         IniWrite(this.ZoneMode, path, "Zones", "MODE")
         IniWrite(this.MenuKey, path, "App", "MenuKey")
         IniWrite(this.IssueDelay, path, "App", "IssueDelay")
+        IniWrite(this.ReportKey, path, "ReportClicker", "Key")
+        IniWrite(this.ReportSpeed, path, "ReportClicker", "Speed")
+        IniWrite(this.ReportRes, path, "ReportClicker", "Res")
         IniWrite(this.ClickerEnabled ? 1 : 0, path, "Clicker", "Enabled")
+        IniWrite(this.ScannerKey, path, "Scanner", "Key")
+        IniWrite(this.ScannerFlags, path, "Scanner", "Flags")
         IniWrite(this.ClickerKey, path, "Clicker", "Key")
         IniWrite(this.ClickerInterval, path, "Clicker", "Interval")
         IniWrite(this.ClickerMode, path, "Clicker", "Mode")
         this.WriteCounter(path)
     }
 
-    static WD() => (A_WDay = 1) ? 7 : A_WDay - 1
+    ; Отчётные сутки начинаются в 00:00 GMT+3 независимо от часового пояса Windows.
+    static CounterNow() => DateAdd(A_NowUTC, 3, "Hours")
+    static WD(now?) => Mod(FormatTime(now ?? this.CounterNow(), "WDay") + 5, 7) + 1
     static TodayGoal() => this.Goals[this.WD()]
     static WeekGoal() {
         total := 0
@@ -1246,19 +1269,29 @@ class Cfg {
     }
 
     static LoadCounter() {
-        now := A_Now
+        now := this.CounterNow()
         today := FormatTime(now, "yyyyMMdd")
         week := FormatTime(now, "YWeek")
         sameWeek := (IniRead(INI_FILE, "ANS", "Week", "") = week)
         savedDate := IniRead(INI_FILE, "ANS", "CurrentDateT", "")
         sameDay := savedDate = today || (sameWeek && savedDate = FormatTime(now, "ddMM"))
+        ; A local clock ahead of GMT+3 may already have rolled over to tomorrow.
+        tomorrow := DateAdd(today, 1, "Days")
+        ahead := !IniRead(INI_FILE, "ANS", "GMT3", 0)
+            && (savedDate = SubStr(tomorrow, 1, 8) || savedDate = FormatTime(tomorrow, "ddMM"))
+            && IniRead(INI_FILE, "ANS", "Week", "") = FormatTime(tomorrow, "YWeek")
         savedDay := sameDay ? ReadInt("ANS", "DayANS", 0) : 0
         this.Days := [0, 0, 0, 0, 0, 0, 0]
         if sameWeek {
             loop 7
                 this.Days[A_Index] := ReadInt("ANS", "WD" A_Index, 0)
         }
-        wd := this.WD()
+        wd := this.WD(now)
+        if ahead {
+            this.Days[wd] += Max(0, ReadInt("ANS", "DayANS", 0))
+            if sameWeek
+                this.Days[this.WD(tomorrow)] := 0
+        }
         if sameDay
             this.Days[wd] := Max(0, savedDay)
         this.Day := this.Days[wd]
@@ -1271,7 +1304,7 @@ class Cfg {
     }
 
     static RollDay() {
-        now := A_Now
+        now := this.CounterNow()
         today := SubStr(now, 1, 8)
         if today = this.CurDate
             return false
@@ -1282,7 +1315,7 @@ class Cfg {
             this.Week := 0
             this.Days := [0, 0, 0, 0, 0, 0, 0]
         }
-        this.Day := this.Days[this.WD()]
+        this.Day := this.Days[this.WD(now)]
         return true
     }
 
@@ -1300,7 +1333,7 @@ class Cfg {
     }
 
     static CheckDate() {
-        SetTimer(this.dateTimer, -this.UntilMidnight(A_Now))
+        SetTimer(this.dateTimer, -this.UntilMidnight(this.CounterNow()))
         if this.RollDay() {
             this.SaveCounter()
             Overlay.Update()
@@ -1311,6 +1344,12 @@ class Cfg {
 
     static WriteCounter(path) {
         this.RollDay()
+        ; Save the old section and the migration marker in the same atomic INI write.
+        if !IniRead(path, "ANS", "GMT3", 0) {
+            if IniRead(path, "ANS", "CurrentDateT", "") != ""
+                IniWrite(IniRead(path, "ANS"), path, "ANS_before_GMT3")
+            IniWrite(1, path, "ANS", "GMT3")
+        }
         IniWrite(this.CurDate, path, "ANS", "CurrentDateT")
         IniWrite(this.CurWeek, path, "ANS", "Week")
         IniWrite(this.Day, path, "ANS", "DayANS")
@@ -1462,13 +1501,25 @@ PickFont() {
 
 ; Physical positions on the US keyboard, independent of the active layout.
 class LatinKey {
-    static Position(sc) {
-        static rows := Map(0x02, "1234567890-=", 0x10, "QWERTYUIOP[]"
+    static rows := Map(0x02, "1234567890-=", 0x10, "QWERTYUIOP[]"
             , 0x1E, "ASDFGHJKL;'``", 0x2B, "\ZXCVBNM,./")
-        for start, row in rows
+
+    static Position(sc) {
+        for start, row in this.rows
             if sc >= start && sc < start + StrLen(row)
                 return SubStr(row, sc - start + 1, 1)
         return ""
+    }
+
+    ; Keep readable names in settings. Resolve punctuation only at the AHK boundary.
+    static Physical(key) {
+        ch := SubStr(key, -1)
+        if ch = "" || IsAlnum(ch) || LTrim(key, "$" this.Symbols) != ch
+            return key
+        for start, row in this.rows
+            if pos := InStr(row, ch)
+                return SubStr(key, 1, -1) Format("sc{:03X}", start + pos - 1)
+        return key
     }
 
     static Capture(vk, sc) {
@@ -1536,12 +1587,13 @@ class LatinKey {
         }
         if mainMod = "#"
             key := "LWin"
-        try name := GetKeyName(key)
+        physical := this.Physical(key)
+        try name := GetKeyName(physical)
         catch
             return ""
         if key = "" || name = ""
             return ""
-        return mods (forSend ? "{" key "}" : key)
+        return mods (forSend ? "{" physical "}" : key)
     }
 
     ; Previously saved bindings and editable key steps only.
@@ -3121,6 +3173,14 @@ class Gfx {
             DllCall("gdiplus\GdipTranslateWorldTransform", "Ptr", gr, "Float", s, "Float", s, "Int", 0)
             DllCall("gdiplus\GdipScaleWorldTransform", "Ptr", gr, "Float", 1-2*s/w, "Float", 1-2*s/h, "Int", 0)
         }
+        if kind = "guide" {
+            d := Min(w, h) - 2 * s
+            this.FillEllipse(gr, (w-d)/2, (h-d)/2, d, hot ? Th.c.acc : Th.c.line2)
+            this.FillEllipse(gr, (w-d)/2+s, (h-d)/2+s, d-2*s, hot ? Th.c.hoverFill : Th.c.card)
+            font := this.F(cx, 15, true)
+            this.TextAt(gr, font, text, (w-this.TextSize(gr, font, text)[1])/2, h, hot ? Th.c.acc : Th.c.hi)
+            return
+        }
         if kind = "min" || kind = "close" || kind = "back" {
             if hot
                 this.Rect(gr, 0, 0, w, h, (kind = "close") ? 0xFFE5484D : Th.c.hoverFill)
@@ -3284,19 +3344,20 @@ class Gfx {
         this.Rect(gr, 0, cx.h - 1 * s, cx.w, 1 * s, Th.c.line0)
     }
 
-    static SideBitmap(w, h, icon, label, active, hot) => this.Render(w, h, (cx) => Gfx.DrawSide(cx, icon, label, active, hot), Th.c.side)
+    static SideBitmap(w, h, icon, label, active, hot, dy) => this.Render(w, h, (cx) => Gfx.DrawSide(cx, icon, label, active, hot, dy), Th.c.side)
 
-    static DrawSide(cx, icon, label, active, hot) {
+    static DrawSide(cx, icon, label, active, hot, dy) {
         s := cx.s
         h := cx.h
         gr := cx.gr
         bg := Th.c.side
-        if active {
-            bg := hot ? Th.c.hoverSelected : Th.c.sel
-            this.FillRR(gr, 0, 0, cx.w, h, 9 * s, bg)
-        } else if hot {
+        if hot && !active {
             bg := Th.c.hoverFill
             this.FillRR(gr, 0, 0, cx.w, h, 9 * s, bg)
+        }
+        if Abs(dy * s) < h {
+            bg := active && hot ? Th.c.hoverSelected : Th.c.sel
+            this.FillRR(gr, 0, dy * s, cx.w, h, 9 * s, bg)
         }
         isz := 21 * s
         col := active ? Th.c.hi : hot ? Th.c.txt2 : Th.c.dim
@@ -5116,7 +5177,7 @@ class Counter {
         Critical()
         try {
             Cfg.RollDay()
-            wd := Cfg.WD()
+            wd := Cfg.WD(Cfg.CurDate)
             oldDay := Cfg.Day, oldWeek := Cfg.Week
             Cfg.Day := Cfg.Days[wd] := Max(0, oldDay + n)
             Cfg.Week := Max(0, oldWeek + Cfg.Day - oldDay)
@@ -5191,7 +5252,7 @@ class Overlay {
         if !this.tDot
             return
         try {
-            this.tDot.SetFont("c" (Cfg.ClickerEnabled ? "D9828B" : "6B7280"))
+            this.tDot.SetFont("c" (ReportClicker.on ? "41C98A" : Cfg.ClickerEnabled ? "D9828B" : "6B7280"))
             this.tDot.Redraw()
         }
     }
@@ -5846,15 +5907,25 @@ class TrgStore {
         return it.fn && !it.live ? game : text
     }
 
+    static MissingContact(reply) {
+        if !InStr(reply, "%chdis%") || Trim(Cfg.DisCH) != ""
+            return false
+        Toast("Укажите Дискорд ЧХ в настройках")
+        return true
+    }
+
     static SendReply(it, *) {
+        reply := GenderReply(it)
+        if this.MissingContact(reply)
+            return
         guard := ChatInput.Take()
         if !guard
             return
         target := WinExist("A")
         if it.live
-            it.fn.Call(GenderReply(it), target)
+            it.fn.Call(reply, target)
         else
-            this.SendParts(GenderReply(it), target)
+            this.SendParts(reply, target)
         if it.sendNow
             GameInput("{Enter}", target)
     }
@@ -6256,6 +6327,7 @@ Fill(text) {
     text := StrReplace(text, "%dis%", Cfg.Dis)
     text := StrReplace(text, "%gadis%", Cfg.DisGA)
     text := StrReplace(text, "%zgadis%", Cfg.DisZGA)
+    text := StrReplace(text, "%chdis%", Cfg.DisCH)
     text := StrReplace(text, "%gender%", Cfg.Suffix)
     text := StrReplace(text, "%Dimension%", Cfg.Dimension)
     return text
@@ -6275,6 +6347,7 @@ DiscordReplies() {
         [[".дс2"], "Предоставьте видеодоказательство любому администратору в личные сообщения дискорда."],
         [[".га"], "Обратитесь в личные сообщения дискорда к главному администратору: %gadis% ."],
         [[".зга"], "Обратитесь в личные сообщения дискорда к заместителю главного администратора: %zgadis% ."],
+        [[".дчх"], "Обратитесь в личные сообщения дискорда к следящему за младшей администрацией: %chdis% ."],
         [[".адз"], "Данный администратор сейчас занят другим делом или отошел от компьютера на короткое время, напишите ему в личные сообщения в дискорде."],
         [[".адс"], "Данный администратор сейчас отсутствует на сервере, напишите ему в личные сообщения в дискорде."],
         [[".дсс"], "Обратитесь ко мне в личные сообщения дискорда: %dis%."]
@@ -6668,8 +6741,8 @@ class Winter {
         }
     }
 
-    static AddLabel(c, color) {
-        this.labels.Push({ctrl: c, color: color})
+    static AddLabel(c, color, center := false) {
+        this.labels.Push({ctrl: c, color: color, flags: center ? 0x825 : 0x824})
         this.surfaces[c.Hwnd] := true
     }
 
@@ -6708,14 +6781,18 @@ class Winter {
     static Tick() {
         if !Settings.CanPaint()
             return
-        ; Keep the source bitmaps alive until this frame has been copied.
-        previous := A_IsCritical
-        Critical()
-        try this.RenderFrame()
-        finally Critical(previous)
+        this.RenderFrame()
     }
 
     static RenderFrame() {
+        ; Keep the source bitmaps alive until this frame has been copied.
+        previous := A_IsCritical
+        Critical()
+        try this.PaintFrame()
+        finally Critical(previous)
+    }
+
+    static PaintFrame() {
         t := A_TickCount / 1000
         ; Integrate only new time so changing speed never jumps the flakes.
         if this.enabled && this.lastFrame
@@ -6908,7 +6985,7 @@ class Winter {
                 old := DllCall("SelectObject", "Ptr", dc, "Ptr", font, "Ptr")
                 rgb := label.color
                 DllCall("SetTextColor", "Ptr", dc, "UInt", (rgb >> 16) | (rgb & 0xFF00) | ((rgb & 255) << 16))
-                DllCall("DrawTextW", "Ptr", dc, "Str", c.Text, "Int", -1, "Ptr", rc, "UInt", 0x824)
+                DllCall("DrawTextW", "Ptr", dc, "Str", c.Text, "Int", -1, "Ptr", rc, "UInt", label.flags)
                 DllCall("SelectObject", "Ptr", dc, "Ptr", old)
                 regions.Push(r)
             }
@@ -7045,15 +7122,16 @@ class Settings {
     static W := 860, H := 600, SIDE := 196, HEADH := 44, STRIP := 34
     static X0 := 220, CW := 616
     static g := 0, pg := [], pages := Map(), f := Map()
-    static keyNames := Map("menukey", "Быстрое меню", "clickerKey", "Кнопка кликера",
+    static keyNames := Map("reportKey", "Кликер репортов", "scannerKey", "Сканер статиков", "menukey", "Быстрое меню", "clickerKey", "Кнопка кликера",
         "k1", "Команды при входе", "k2", "Убрать −1 репорт", "k3", "Добавить +1 репорт",
         "k4", "Стрелы", "k5", "Серия AR", "k6", "Дерби", "k7", "Вышибалы", "k8", "Клавиша выдачи",
         "k10", "/startfamtimer", "k11", "/listfamtimers", "k12", "/stopfamtimer", "k13", "/continuefamtimer",
         "k14", "/deletefamtimer", "k15", "/feventon", "k16", "/feventoff")
     static items := [], chrome := [], cur := "main"
+    static SIDE_ITEM_H := 34, sideY := 0, sideGap := 0
     static defs := [["main", "main", "Главная"], ["binds", "keys", "Бинды"], ["cheat", "cheat", "Памятка"]
         , ["trig", "bolt", "Триггеры"], ["iss", "iss", "Выдача"], ["ev", "ev", "Ивенты"]
-        , ["clicker", "play", "Кликер"], ["pgo", "clothes", "ПГО одежда"]
+        , ["clicker", "play", "Автоматизация"], ["scanner", "search", "Сканер статиков"], ["pgo", "clothes", "ПГО одежда"]
         , ["themes", "palette", "Кастомизация"], ["set", "set", "Настройки"]]
     static cnt := 0, sideCard := 0
     static mainRep := 0, loginCard := 0, selDay := 0, barRects := []
@@ -7073,7 +7151,7 @@ class Settings {
         if !this.g
             this.Build()
         else {
-            if WinGetMinMax("ahk_id " this.g.Hwnd) = -1
+            if DllCall("IsIconic", "Ptr", this.g.Hwnd)
                 this.g.Restore()
             this.g.Show()
         }
@@ -7137,6 +7215,13 @@ class Settings {
             for c in this.pages[id]
                 c.Visible := true
             this.footerLine.Visible := id != "cheat" || this.hsMode != "grid"
+            for it in this.items
+                if it.id = id
+                    targetY := it.y
+            if initial {
+                this.sideY := targetY
+                this.DrawSideGap()
+            }
             for it in this.items {
                 if initial || it.id = oldId || it.id = id {
                     if initial
@@ -7146,6 +7231,8 @@ class Settings {
             }
             switch id {
                 case "binds": this.BindTabApply(reveal)
+                case "clicker": this.ClickerTabApply()
+                case "scanner": this.ScannerTabApply()
                 case "cheat": this.HsLayout()
                 case "trig": TrgPage.OnShow()
                 case "themes": ThemePage.OnShow()
@@ -7164,7 +7251,10 @@ class Settings {
         }
         rc := Buffer(16)
         NumPut("Int", Gfx.Px(this.SIDE), "Int", Gfx.Px(this.HEADH), "Int", Gfx.Px(this.W), "Int", Gfx.Px(this.H), rc)
-        ; WM_SETREDRAW temporarily makes IsWindowVisible false.
+        startY := this.sideY
+        dur := this.CanPaint() ? Motion.Duration("Switches", 145) : 0
+        Motion.Run("sideSelection", dur, p => Settings.SideFrame(startY + (targetY - startY) * p),
+            replaced => !replaced && Settings.sideY != targetY && Settings.SideFrame(targetY))
         for it in this.items
             if buttons.Has(it.c.Hwnd)
                 this.SideDraw(it)
@@ -7176,11 +7266,31 @@ class Settings {
 
 
     static SideItem(id, glyph, label, y) {
-        c := this.g.Add("Text", Format("x10 y{} w176 h36 +0xE +0x100", y), "")
-        it := {c: c, id: id, glyph: glyph, label: label, hot: false}
+        c := this.g.Add("Text", Format("x10 y{} w176 h{} +0xE +0x100", y, this.SIDE_ITEM_H), "")
+        it := {c: c, id: id, glyph: glyph, label: label, hot: false, y: y}
         Hover.Add(c, (hot) => Settings.SideDraw(it, hot))
         this.WatchChoice(c, (*) => Settings.Go(id))
         this.items.Push(it)
+    }
+
+    static SideFrame(y) {
+        previous := this.sideY
+        this.sideY := y
+        ; Each row clips the moving highlight to its own bitmap.
+        for it in this.items
+            if Abs(previous - it.y) < this.SIDE_ITEM_H || Abs(y - it.y) < this.SIDE_ITEM_H
+                this.SideDraw(it)
+        gap := this.sideGap
+        if (previous < gap.bottom && previous + this.SIDE_ITEM_H > gap.y)
+            || (y < gap.bottom && y + this.SIDE_ITEM_H > gap.y)
+            this.DrawSideGap()
+    }
+
+    static DrawSideGap() {
+        gap := this.sideGap
+        dy := this.sideY - gap.y
+        Gfx.SetImage(gap.c, Gfx.Render(176, gap.bottom - gap.y,
+            cx => Gfx.FillRR(cx.gr, 0, dy * cx.s, cx.w, Gfx.Px(Settings.SIDE_ITEM_H), 9 * cx.s, Th.c.sel), Th.c.side))
     }
 
     static SideDraw(it, hot := "") {
@@ -7188,8 +7298,8 @@ class Settings {
             it.hot := hot ? true : false
         it.c.GetPos(, , &pw, &ph)
         active := it.id = this.cur
-        bitmap := Gfx.SideBitmap(pw, ph, it.glyph, it.label, active, it.hot)
-        if hot = "" {
+        bitmap := Gfx.SideBitmap(pw, ph, it.glyph, it.label, active, it.hot, this.sideY - it.y)
+        if hot = "" || Motion.jobs.Has("sideSelection") {
             Motion.Stop(it.c.Hwnd, true)
             Gfx.SetImage(it.c, bitmap)
         } else
@@ -7208,8 +7318,15 @@ class Settings {
         this.pages[id] := this.pg
     }
 
-    static PageHead(title, sub, tw := 420, sw := 520) {
-        t := UI.Label(this.g, this.X0, 66, tw, 30, title, Th.s.hi, "s15 bold")
+    static PageHead(title, sub, tw := 420, sw := 520, guide := 0) {
+        if guide {
+            UI.Font_(this.g, "s15 bold", Th.s.hi)
+            t := this.g.AddText("x" this.X0 " y66 h30 +0x200 Background" Th.s.bg, title)
+            Winter.AddLabel(t, Th.c.hi & 0xFFFFFF)
+            t.GetPos(, , &width)
+            this.pg.Push(UI.Btn(this.g, this.X0 + width + 8, 68, 26, 26, "?", guide, "guide"))
+        } else
+            t := UI.Label(this.g, this.X0, 66, tw, 30, title, Th.s.hi, "s15 bold")
         s := UI.Label(this.g, this.X0, 96, sw, 22, sub, UI.DIM, "s10 norm")
         this.pg.Push(t, s)
         return s
@@ -7242,6 +7359,8 @@ class Settings {
     static ConfigKey(name) {
         switch name {
             case "menukey": return Cfg.MenuKey
+            case "scannerKey": return Cfg.ScannerKey
+            case "reportKey": return Cfg.ReportKey
             case "clickerKey": return Cfg.ClickerKey
             default: return Cfg.Keys.Get(Integer(SubStr(name, 2)), "")
         }
@@ -7270,6 +7389,7 @@ class Settings {
             case "ev": this.BuildEv()
             case "iss": this.BuildIss()
             case "clicker": this.BuildClicker()
+            case "scanner": this.BuildScanner()
             case "trig":
                 TrgPage.Build()
                 Winter.AddCards(TrgPage.hd, TrgPage.hd2, TrgPage.cv)
@@ -7310,11 +7430,17 @@ class Settings {
         bCls := UI.Btn(g, 810, 6, 36, HEADH - 7, "", clsFn, "close", Th.c.bar)
         UI.Drag(head, g, [[bMin, minFn], [bCls, clsFn]])
 
-        cardY := 474, rowStep := 37
+        cardY := 474, rowStep := this.SIDE_ITEM_H + 1
         y := HEADH + 14
         for d in this.defs {
-            if d[1] = "themes"
+            if d[1] = "themes" {
+                gapY := this.items[-1].y + this.SIDE_ITEM_H
                 y := cardY - 10 - 2 * rowStep
+                ; Continue the highlight across the non-clickable space between groups.
+                gap := g.Add("Text", Format("x10 y{} w176 h{} +0xE +Disabled", gapY, y - gapY))
+                this.sideGap := {c: gap, y: gapY, bottom: y}
+                Winter.AddCards(gap)
+            }
             this.SideItem(d[1], SideIcon(d[1], d[2]), d[3], y)
             y += rowStep
         }
@@ -7424,6 +7550,7 @@ class Settings {
     }
 
     static Freeze() {
+        Motion.Stop("sideSelection")
         MyBinds.StopCapture()
         g := this.g
         if !g
@@ -7447,7 +7574,7 @@ class Settings {
         rc := Buffer(16, 0)
         DllCall("user32\GetWindowRect", "Ptr", old.Hwnd, "Ptr", rc)
         ox := NumGet(rc, 0, "Int"), oy := NumGet(rc, 4, "Int")
-        if WinGetMinMax("ahk_id " old.Hwnd) = -1 || ox < -10000 || oy < -10000 {
+        if DllCall("IsIconic", "Ptr", old.Hwnd) || ox < -10000 || oy < -10000 {
             wp := Buffer(44, 0)
             NumPut("UInt", 44, wp, 0)
             DllCall("user32\GetWindowPlacement", "Ptr", old.Hwnd, "Ptr", wp)
@@ -7686,13 +7813,15 @@ class Settings {
         this.WatchChoice(scope, (*) => Settings.SaveTriggerScope())
 
         this.Cd(220, 316, 218, 238, "ДИСКОРДЫ")
-        this.Cap(238, 354, 182, 20, "Дискорд")
-        this.Edt("dis", 238, 376, 182, 34, Cfg.Dis)
-        this.Cap(238, 418, 182, 20, "Дискорд ГА")
-        this.Edt("gadis", 238, 440, 182, 34, Cfg.DisGA)
-        this.Cap(238, 482, 182, 20, "Дискорд зГА")
-        this.Edt("zgadis", 238, 504, 182, 34, Cfg.DisZGA)
-        for n in ["dis", "gadis", "zgadis"]
+        this.Cap(238, 348, 182, 18, "Дискорд")
+        this.Edt("dis", 238, 367, 182, 26, Cfg.Dis)
+        this.Cap(238, 398, 182, 18, "Дискорд ГА")
+        this.Edt("gadis", 238, 417, 182, 26, Cfg.DisGA)
+        this.Cap(238, 448, 182, 18, "Дискорд зГА")
+        this.Edt("zgadis", 238, 467, 182, 26, Cfg.DisZGA)
+        this.Cap(238, 498, 182, 18, "Дискорд ЧХ")
+        this.Edt("chdis", 238, 517, 182, 26, Cfg.DisCH)
+        for n in ["dis", "gadis", "zgadis", "chdis"]
             SendMessage(0x1501, 1, StrPtr(n = "dis" ? "name#0001" : "Не указан"), this.f[n])
 
         this.loginCard := this.Cd(452, 316, 384, 238, "КОМАНДЫ ПРИ ВХОДЕ")
@@ -7817,10 +7946,22 @@ class Settings {
         this.LgCommit()
     }
 
+    static BindsGuide() {
+        msg := "Команды"
+            . "`n1. Нажмите на поле справа от действия и нажмите нужную клавишу, сочетание или боковую кнопку мыши. Чтобы снять назначение, нажмите в этом поле Delete или Backspace."
+            . "`n2. Для своей команды выберите «Изменить» → «Новый». Введите название действия и команду чата."
+            . "`n3. Выберите «Отправить сразу» или «Оставить в чате», если хотите дописать текст перед отправкой. Нажмите «Сохранить» и назначьте клавишу в списке команд."
+            . "`n`nМакросы"
+            . "`n1. Нажмите «Новый макрос», укажите название и назначьте клавишу запуска."
+            . "`n2. Чтобы добавить действие, нажмите «Шаг». Например, выберите «Открыть чат (T)», затем «Текст + Enter». Стрелками меняйте порядок шагов."
+            . "`n3. Кнопка «Проверить» запускает макрос через 3 секунды. За это время переключитесь в игру. Макрос выполнит действия и может отправить текст в чат."
+        TrgPrompt.Open("Как настроить бинды", msg, "Понятно", "keys", 0)
+    }
+
     static BuildBinds() {
         this.BeginPage("binds")
         this.grpCmd := [], this.grpMy := []
-        this.bindSub := this.PageHead("Бинды", "", 300, 380)
+        this.bindSub := this.PageHead("Бинды", "", 300, 380, () => Settings.BindsGuide())
         seg := UI.Seg(this.g, 606, 70, 230, 28, ["Команды", "Макросы"], this.bindTab, Th.c.bg)
         this.WatchChoice(seg, (*) => Settings.BindTabClick(seg))
         this.pg.Push(seg)
@@ -8015,10 +8156,160 @@ class Settings {
 
     static ReadIssueDelay() => Cfg.ReadDelay(this.f["issueDelay"].Value, "Выдача")
 
+    static ScannerGuide() {
+        launch := Cfg.ScannerKey != "" ? "В GTA5 нажмите " LatinKey.Pretty(Cfg.ScannerKey) " или выберите «Открыть сканер» в настройках."
+            : "Нажмите «Открыть сканер». Для запуска из GTA5 назначьте клавишу в поле «Выделение области»."
+        msg := "1. " launch
+            . "`n`n2. Зажмите левую кнопку мыши, обведите область с ID и отпустите кнопку. Если включена лупа, меняйте увеличение колёсиком."
+            . "`n`n3. Нажмите на распознанный статик, чтобы скопировать его. Для нескольких статиков выделите их с зажатым Ctrl и нажмите Ctrl+C."
+            . "`n`n4. Нажмите Esc, чтобы выйти. На вкладке «История» можно снова скопировать любой из 20 последних ID до выхода из биндера."
+        TrgPrompt.Open("Как сканировать статики", msg, "Понятно", "search", 0)
+    }
+
+    static AutomationGuide() {
+        report := Cfg.ReportKey = "" ? "назначенную клавишу" : LatinKey.Pretty(Cfg.ReportKey)
+        key := Cfg.ClickerKey = "" ? "назначенную кнопку" : LatinKey.Pretty(Cfg.ClickerKey)
+        msg := "Репорты в GTA5"
+            . "`n1. Назначьте клавишу запуска, выберите скорость и разрешение. В режиме «Авто» биндер использует размер окна игры."
+            . "`n2. Откройте список репортов и нажмите " report ". Кликер возьмёт свободный репорт и поставит курсор в поле ответа."
+            . "`n3. Введите и отправьте ответ сами. Через 8 секунд поиск продолжится. Если нужно больше времени, нажмите ту же клавишу ещё раз, чтобы остановить поиск."
+            . "`n`nОбычный кликер в GTA5"
+            . "`n1. Нажмите на поле «Кнопка кликера» и выберите клавишу или кнопку мыши. Задайте интервал в миллисекундах и включите кликер. Индикатор счётчика загорится красным."
+            . "`n2. Наведите курсор на цель. В режиме «Удержание» держите " key " для повторных кликов. В режиме «Нажатие» нажмите кнопку один раз для запуска и ещё раз для остановки."
+        TrgPrompt.Open("Как пользоваться автоматизацией", msg, "Понятно", "play", 0)
+    }
+
+    static TestNotice() {
+        UI.Font_(this.g, "s10 norm", "FB923C")
+        notice := this.g.AddText("x" this.X0 " y96 h22 +0x200 Background" Th.s.bg, "Тестовая функция.")
+        Winter.AddLabel(notice, 0xFB923C)
+        this.pg.Push(notice)
+        notice.GetPos(, , &width)
+        return width + 4
+    }
+
+    static BuildScanner() {
+        this.BeginPage("scanner")
+        this.scanSub := this.PageHead("Сканер статиков", "", 310, 610, () => Settings.ScannerGuide())
+        offset := this.TestNotice()
+        this.scanSub.Move(this.X0 + offset, , 610 - offset)
+        this.scanTab := UI.Seg(this.g, 572, 59, 264, 36, ["История", "Настройки"], 2, Th.c.bg)
+        this.pg.Push(this.scanTab)
+        this.scanActive := 2
+        this.WatchChoice(this.scanTab, (*) => Settings.ScannerTabClick())
+
+        this.scanOptions := []
+        this.pg := this.scanOptions
+        this.Cd(220, 130, 616, 106, "ЗАПУСК")
+        this.Lbl(240, 178, 200, 36, "Выделение области")
+        this.KeyF("scannerKey", 448, 176, 176, 38, (*) => Settings.SaveScannerKey())
+        this.pg.Push(UI.Btn(this.g, 636, 176, 180, 38, "Открыть сканер", () => StaticScanner.FromMenu(), "g", Th.c.card, "search"))
+        this.Cd(220, 250, 616, 298, "ПОВЕДЕНИЕ")
+        for i, label in ["Закрывать после копирования", "Копировать вместе с #",
+            "Убирать повторяющиеся ID в списке", "Показывать лупу", "Показывать список результатов"] {
+            bit := 1 << (i-1), y := 296 + (i-1)*49
+            this.Lbl(240, y, 408, 36, label)
+            c := UI.Seg(this.g, 660, y, 156, 36, ["Выкл", "Вкл"], Cfg.ScannerFlags & bit ? 2 : 1)
+            this.WatchChoice(c, Settings.SaveScannerFlag.Bind(Settings, bit))
+            this.pg.Push(c)
+        }
+
+        this.scanHistory := []
+        this.pg := this.scanHistory
+        this.scanCard := this.Cd(220, 130, 616, 418, "ПОСЛЕДНИЕ СТАТИКИ")
+        this.scanClear := UI.Btn(this.g, 654, 144, 162, 34, "Очистить историю", () => Settings.ClearScannerHistory(), "o", Th.c.card)
+        this.pg.Push(this.scanClear)
+        this.scanEmpty := UI.Label(this.g, 240, 323, 576, 32, "Здесь появятся скопированные статики.", Th.s.dim, "s11 norm", Th.s.card, false)
+        this.scanEmpty.Opt("+Center")
+        Winter.AddLabel(this.scanEmpty, Th.c.dim & 0xFFFFFF, true)
+        this.pg.Push(this.scanEmpty)
+        this.scanRows := []
+        loop 20 {
+            i := A_Index-1
+            c := UI.Btn(this.g, 240+Mod(i,4)*146, 196+(i//4)*68, 138, 52, "", Settings.CopyScannerId.Bind(Settings, A_Index), "io", Th.c.card)
+            this.scanRows.Push(c)
+            this.pg.Push(c)
+        }
+        this.pg := this.pages["scanner"]
+        this.pg.Push(this.scanOptions*)
+        this.pg.Push(this.scanHistory*)
+    }
+
+    static SaveScannerFlag(bit, c, *) {
+        flags := UI.SegGet(c) = 2 ? Cfg.ScannerFlags | bit : Cfg.ScannerFlags & ~bit
+        if flags = Cfg.ScannerFlags
+            return
+        if SaveOption(flags, "Scanner", "Flags", "настройки сканера")
+            Cfg.ScannerFlags := flags
+        else
+            UI.SegSet(c, Cfg.ScannerFlags & bit ? 2 : 1)
+    }
+
+    static ScannerTabClick() {
+        if UI.SegGet(this.scanTab) != this.scanActive
+            this.SwitchSubTab(() => Settings.ScannerTabApply(), 96, this.H - this.STRIP)
+    }
+
+    static ScannerTabApply() {
+        this.scanActive := UI.SegGet(this.scanTab)
+        history := this.scanActive = 1
+        this.HideControls(history ? this.scanOptions : this.scanHistory)
+        this.scanSub.Text := history ? "Нажмите на статик в истории, чтобы скопировать его."
+            : "Сканер может ошибаться. Сверяйте статики перед копированием."
+        if history {
+            this.scanCard.Visible := true
+            this.RefreshScannerHistory()
+        } else {
+            for c in this.scanOptions
+                c.Visible := true
+        }
+    }
+
+    static RefreshScannerHistory() {
+        ids := StaticScanner.history
+        this.scanClear.Visible := ids.Length > 0
+        this.scanEmpty.Visible := !ids.Length
+        for i, c in this.scanRows {
+            if i <= ids.Length
+                UI.BtnSet(c, "#" ids[i])
+            c.Visible := i <= ids.Length
+        }
+    }
+
+    static CopyScannerId(i) {
+        id := StaticScanner.history[i]
+        try A_Clipboard := (Cfg.ScannerFlags & 2 ? "#" : "") id
+        catch {
+            Toast("Буфер обмена занят")
+            return
+        }
+        UI.BtnFlash(this.scanRows[i], "Скопировано", 850)
+    }
+
+    static ClearScannerHistory() {
+        StaticScanner.history := []
+        this.SwitchSubTab(() => Settings.RefreshScannerHistory(), 130, 548)
+    }
+
+    static SaveScannerKey() {
+        field := this.f["scannerKey"]
+        key := UI.KeyGet(field)
+        if !SaveOption(key, "Scanner", "Key", "клавишу сканера") {
+            UI.KeySet(field, Cfg.ScannerKey)
+            return
+        }
+        Cfg.ScannerKey := key
+        Binds.Apply()
+    }
+
     static BuildClicker() {
         this.BeginPage("clicker")
-        this.PageHead("Кликер", "Повторные нажатия левой кнопкой мыши в GTA5")
-        this.Cd(220, 130, 616, 388, "НАСТРОЙКИ КЛИКЕРА")
+        this.clickSub := this.PageHead("Автоматизация", "", 310, 610, () => Settings.AutomationGuide())
+        this.clickTab := UI.Seg(this.g, 572, 59, 264, 36, ["Репорты", "Обычный"], 1, Th.c.bg)
+        this.pg.Push(this.clickTab)
+        this.WatchChoice(this.clickTab, (*) => Settings.SwitchSubTab(() => Settings.ClickerTabApply(), 96, Settings.H - Settings.STRIP))
+        this.pg := this.normalControls := []
+        this.Cd(220, 130, 616, 299, "НАСТРОЙКИ КЛИКЕРА")
 
         this.Lbl(240, 181, 250, 32, "Кликер")
         enabled := UI.Seg(this.g, 572, 176, 244, 38, ["Выключен", "Включён"], Cfg.ClickerEnabled ? 2 : 1)
@@ -8039,9 +8330,72 @@ class Settings {
         this.WatchChoice(mode, (*) => Settings.SaveMode())
         this.pg.Push(mode)
 
-        this.Lbl(240, 436, 572, 20, "Нажмите на поле и выберите клавишу или кнопку мыши.", Th.s.dim, "s10 norm")
-        this.Lbl(240, 464, 572, 20, "В режиме нажатия повторное нажатие остановит кликер.", Th.s.dim, "s10 norm")
-        this.Lbl(240, 492, 572, 20, "Когда кликер включён, индикатор счётчика горит мягким красным.", Th.s.dim, "s10 norm")
+        this.pg := this.reportControls := []
+        this.noticeWidth := this.TestNotice()
+        this.Cd(220, 130, 616, 234, "ВЗЯТИЕ РЕПОРТОВ")
+        this.Lbl(240, 181, 250, 32, "Запуск и остановка")
+        this.KeyF("reportKey", 572, 176, 244, 38, (*) => Settings.SaveReport("Key"))
+        this.Lbl(240, 246, 130, 32, "Скорость")
+        this.Lbl(240, 311, 250, 32, "Разрешение игры")
+        speed := UI.Seg(this.g, 376, 241, 440, 38, ["Обычный", "Быстрый", "Супер быстрый"], Cfg.ReportSpeed)
+        this.f["reportSpeed"] := speed
+        this.pg.Push(speed)
+        this.WatchChoice(speed, (*) => Settings.SaveReport("Speed"))
+        this.reportResBtn := UI.Btn(this.g, 572, 306, 244, 38, this.ResLabel(Cfg.ReportRes), () => Settings.ReportMenu(), "o", Th.c.card)
+        this.pg.Push(this.reportResBtn)
+        this.pg := this.pages["clicker"]
+        this.pg.Push(this.normalControls*)
+        this.pg.Push(this.reportControls*)
+    }
+
+    static ClickerTabApply() {
+        reports := UI.SegGet(this.clickTab) = 1
+        offset := reports ? this.noticeWidth : 0
+        this.clickSub.Move(this.X0 + offset, , 610 - offset)
+        this.clickSub.Text := reports ? "Перед ответом убедитесь, что кликер открыл нужный репорт." : "Повторные нажатия левой кнопкой мыши в GTA5"
+        this.HideControls(reports ? this.normalControls : this.reportControls)
+        for c in (reports ? this.reportControls : this.normalControls)
+            c.Visible := true
+    }
+
+    static ResLabel(res) => res = "auto" ? "Авто по окну игры" : StrReplace(res, "x", " × ")
+
+    static ReportMenu() {
+        choices := Map("auto", true)
+        loop MonitorGetCount() {
+            MonitorGet(A_Index, &l, &t, &r, &b)
+            choices[(r-l) "x" (b-t)] := true
+        }
+        for res in ["1920x1080", "2560x1440", "3840x2160", "1600x900", "1366x768", "1280x720", "1680x1050", "3440x1440", Cfg.ReportRes]
+            choices[res] := true
+        items := []
+        for res in choices
+            items.Push({tx: this.ResLabel(res), ic: "play", on: res = Cfg.ReportRes, fn: Settings.SaveReport.Bind(Settings, "Res", res)})
+        CatMenu.Show(this.g, this.reportResBtn, items, 244)
+    }
+
+    static SaveReport(name, choice := "", *) {
+        prop := "Report" name
+        old := Cfg.%prop%
+        if name = "Res"
+            value := choice
+        else {
+            c := this.f["report" name]
+            value := name = "Key" ? UI.KeyGet(c) : UI.SegGet(c)
+        }
+        if value = old
+            return
+        if SaveOption(value, "ReportClicker", name, "настройки репортов") {
+            Cfg.%prop% := value
+            if name = "Res"
+                UI.BtnSet(this.reportResBtn, this.ResLabel(value))
+            ReportClicker.Apply()
+            return
+        }
+        if name = "Key"
+            UI.KeySet(c, old)
+        else if name != "Res"
+            UI.SegSet(c, old)
     }
 
     static SaveClickerKey() {
@@ -8067,6 +8421,11 @@ class Settings {
             Toast("Выберите кнопку кликера")
             return
         }
+        if enabled && (owner := this.KeyOwner(Cfg.ClickerKey, this.f["clickerKey"])) {
+            UI.SegSet(this.f["clickerEnabled"], 1)
+            Toast("Клавиша уже назначена: " owner)
+            return
+        }
         if !SaveOption(enabled ? 1 : 0, "Clicker", "Enabled", "состояние кликера") {
             UI.SegSet(this.f["clickerEnabled"], Cfg.ClickerEnabled ? 2 : 1)
             return
@@ -8082,7 +8441,7 @@ class Settings {
         if owner := fixed.Get(StrLower(key), "")
             return owner
         for name, label in this.keyNames {
-            if except && this.f.Get(name, 0) = except
+            if except && (name = except || this.f.Get(name, 0) = except)
                 continue
             if this.ConfigKey(name) = key
                 return "«" label "»"
@@ -8813,6 +9172,7 @@ class Settings {
         this.f["dis"].Value := Cfg.Dis
         this.f["gadis"].Value := Cfg.DisGA
         this.f["zgadis"].Value := Cfg.DisZGA
+        this.f["chdis"].Value := Cfg.DisCH
     }
 
     static WatchChoice(ctrl, callback) {
@@ -8879,6 +9239,7 @@ class Settings {
             "dis", ["Dis", "Discord", "dis"],
             "gadis", ["DisGA", "Discord", "gadis"],
             "zgadis", ["DisZGA", "Discord", "zgadis"],
+            "chdis", ["DisCH", "Discord", "chdis"],
             "settime", ["SetTime", "Settimelocal", "Settimelocal"],
             "fraction", ["Fraction", "Fraction", "Fraction", 0],
             "dim", ["Dimension", "Dimension", "Dimension", 0],
@@ -8966,11 +9327,24 @@ class TrgPage {
         return m.Get(cat, cat)
     }
 
+    static Guide() {
+        msg := "Как создать триггер"
+            . "`n1. Нажмите «Новый», выберите раздел и введите свободное сокращение без пробелов, например .проверю."
+            . "`n2. В поле «Полный текст» напишите «Сейчас проверю ваше обращение». Для проверки оставьте «Отправить сразу» выключенным и нажмите «Создать триггер»."
+            . "`n`nКак использовать"
+            . "`nОткройте чат в GTA5, введите .проверю и нажмите пробел. Вместо сокращения появится ваш текст. Его можно дополнить и отправить клавишей Enter."
+            . "`n`nКак изменить триггер"
+            . "`nНайдите его через поиск или откройте нужный раздел. Нажмите на карточку, внесите изменения и нажмите «Сохранить». Если включить «Отправить сразу», биндер сам нажмёт Enter после подстановки."
+        TrgPrompt.Open("Как пользоваться триггерами", msg, "Понятно", "bolt", 0)
+    }
+
     static Build() {
         S := Settings
         g := S.g
         S.BeginPage("trig")
-        this.hd := g.Add("Text", "x220 y54 w290 h50 +0xE +0x100 +0x4000000", "")
+        this.helpBtn := UI.Btn(g, 344, 69, 26, 26, "?", () => TrgPage.Guide(), "guide")
+        S.pg.Push(this.helpBtn)
+        this.hd := g.Add("Text", "x220 y54 w120 h50 +0xE +0x100 +0x4000000", "")
         this.hd.OnEvent("Click", (*) => TrgPage.HeadClick())
         this.hd.OnEvent("DoubleClick", (*) => TrgPage.HeadClick())
         this.hd2 := g.Add("Text", "x220 y104 w616 h20 +0xE +0x4000000", "")
@@ -9200,6 +9574,12 @@ class TrgPage {
 
     static HeadDraw() {
         this.hd.GetPos(, , &pw, &ph)
+        width := this.sec = "" ? 120 : 254
+        if Abs(pw - width) > 1 {
+            this.hd.Move(, , width)
+            this.helpBtn.Move(220 + width + 4, this.sec = "" ? 69 : 75)
+            pw := width
+        }
         this.hd2.GetPos(, , &pw2, &ph2)
         if this.sec = "" {
             n := TrgStore.All.Length
@@ -12697,6 +13077,823 @@ class FirstRun {
     }
 }
 
+class StaticScanner {
+    static history := []
+
+    static Remember(id) {
+        for i, old in this.history {
+            if StrCompare(old, id) = 0 {
+                this.history.RemoveAt(i)
+                break
+            }
+        }
+        this.history.InsertAt(1, id)
+        if this.history.Length > 20
+            this.history.Pop()
+    }
+
+    static Copied(value, pid, msg, hwnd) {
+        ; The leading 1 preserves zeroes when an ID travels as a window message.
+        if hwnd = A_ScriptHwnd && pid = this.worker && RegExMatch(value, "^1[0-9]{1,7}$")
+            this.Remember(SubStr(value, 2))
+    }
+
+    static worker := 0, signal := 0, done := 0, returnToMenu := false
+
+    static FromMenu() {
+        this.returnToMenu := true
+        Settings.Hide()
+        SetTimer(() => StaticScanner.Open(), -200)
+    }
+
+    static FromGame() {
+        if game := GameActive()
+            this.Open(game)
+    }
+
+    static RestoreMenu() {
+        if !this.returnToMenu
+            return
+        this.returnToMenu := false
+        Settings.Show("scanner")
+    }
+
+    static WaitForClose() {
+        if !this.returnToMenu || DllCall("WaitForSingleObject", "ptr", this.done, "uint", 0) = 0 {
+            SetTimer(, 0)
+            this.RestoreMenu()
+        }
+    }
+
+    static Open(game := 0) {
+        pid := DllCall("GetCurrentProcessId")
+        name := "Local\MJBinderScanner-" pid
+        try {
+            ; Only an explicit menu request may capture outside GTA.
+            if !DllCall("SetPropW", "ptr", A_ScriptHwnd, "str", "MJScannerTarget", "ptr", game ? game : A_ScriptHwnd)
+                throw OSError()
+            for k in ["side", "card", "line2", "hi", "dimL", "acc", "accH", "onacc", "hoverFill", "sel", "accL"]
+                if !DllCall("SetPropW", "ptr", A_ScriptHwnd, "str", "MJScanner_" k, "ptr", Th.c.%k%)
+                    throw OSError()
+            if !DllCall("SetPropW", "ptr", A_ScriptHwnd, "str", "MJScannerFlags", "ptr", 32 | Cfg.ScannerFlags)
+                throw OSError()
+            if !this.signal {
+                OnMessage(0x8051, ObjBindMethod(this, "Copied"))
+                this.signal := DllCall("CreateEventW", "ptr", 0, "int", 0, "int", 0, "str", name, "ptr")
+            }
+            if !this.done
+                this.done := DllCall("CreateEventW", "ptr", 0, "int", 1, "int", 0, "str", name "-done", "ptr")
+            if !this.signal || !this.done || !DllCall("ResetEvent", "ptr", this.done)
+                throw OSError()
+            if !this.worker || !ProcessExist(this.worker) {
+                ; Load the embedded renderer only on demand. No screenshots or history on disk.
+                EnvSet("MJScannerFont", UI.Font)
+                EnvSet("MJScannerSource", A_ScriptFullPath)
+                EnvSet("MJScannerParent", pid)
+                EnvSet("MJScannerWindow", A_ScriptHwnd)
+                EnvSet("MJScannerEvent", name)
+                cmd := "$ErrorActionPreference='Stop';"
+                    . "$source=[IO.File]::ReadAllText($env:MJScannerSource);"
+                    . "$code=($source -split '(?m)^// MJScannerSource\r?$',3)[1];"
+                    . "$p=New-Object System.CodeDom.Compiler.CompilerParameters;$p.GenerateInMemory=$true;"
+                    . "$p.ReferencedAssemblies.AddRange([string[]]@('System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Runtime.WindowsRuntime.dll'));"
+                    . "$runtime=Join-Path $env:windir 'Microsoft.NET\assembly\GAC_MSIL\System.Runtime\v4.0_4.0.0.0__b03f5f7f11d50a3a\System.Runtime.dll';"
+                    . "[void]$p.ReferencedAssemblies.Add($runtime);"
+                    . "foreach($n in 'Foundation','Graphics','Media','Globalization','Storage'){[void]$p.ReferencedAssemblies.Add((Join-Path $env:windir ('System32\WinMetadata\Windows.'+$n+'.winmd')))};"
+                    . "$a=(New-Object Microsoft.CSharp.CSharpCodeProvider).CompileAssemblyFromSource($p,$code);"
+                    . "$t=$a.CompiledAssembly.GetType('ScannerWindow');$t::Run([int]$env:MJScannerParent,$env:MJScannerEvent)"
+                Run('"' A_WinDir '\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -NonInteractive -Command "' cmd '"', , "Hide", &worker)
+                this.worker := worker
+                SetTimer(() => StaticScanner.Check(), 2000)
+            }
+            DllCall("AllowSetForegroundWindow", "uint", this.worker)
+            if !DllCall("SetEvent", "ptr", this.signal)
+                throw OSError()
+            if this.returnToMenu
+                SetTimer(() => StaticScanner.WaitForClose(), 100)
+        } catch {
+            this.RestoreMenu()
+            Toast("Не удалось открыть сканер статиков")
+        }
+    }
+
+    static Check() {
+        if this.worker && ProcessExist(this.worker)
+            return
+        SetTimer(, 0)
+        this.worker := 0
+        this.RestoreMenu()
+        Toast("Сканер недоступен. Проверьте Windows PowerShell и компоненты OCR.")
+    }
+}
+
+/*
+// MJScannerSource
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using Windows.Media.Ocr;
+using Windows.Graphics.Imaging;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using System.Linq;
+using System.Windows.Forms;
+using System.Threading;
+using System.Threading.Tasks;
+
+public class Hit {
+    public string Id;
+    public Rectangle Box;
+    public double Score;
+    public Hit(string id, Rectangle box, double score) { Id=id; Box=box; Score=score; }
+}
+
+public class Scan {
+    // Normalized WH samples, 3x9 for 1 and 5x9 for other glyphs.
+    class Glyph {
+        public char Digit;
+        public double[] Weights;
+        public Glyph(string s) {
+            Digit=s[0];
+            Weights=s.Skip(1).Select(c=>(double)(c-'0')).ToArray();
+            double avg=Weights.Average();
+            double len=Math.Sqrt(Weights.Sum(v=>(v-avg)*(v-avg)));
+            for(int i=0;i<Weights.Length;i++) Weights[i]=(Weights[i]-avg)/len;
+        }
+    }
+    static readonly Glyph[] Samples=(
+        "#112131353525756266662535436473586852636214231 #131222435337585374733626248482676634544222222 " +
+        "#212112354525555467761636316263677763636234332 #212113262634646367671545325454486863626124141 " +
+        "#213232364525867266762546247685275632534222121 #214141263625767256651545337574375842636213131 " +
+        "#222122152512636377671545324453586863737335352 #222122253613646258581363623545477772545324342 " +
+        "#222232171614747266662454435665476862536314141 #222232243422546258782272713626368782555523443 " +
+        "#223222122322445238693273643636378883455433333 #223232154514757247572263625757267671445444322 " +
+        "#223332263725868146471364636767265652535312121 #231321627147474575743535146451777726252141412 " +
+        "#232212263623736267671454434554476861636223232 #232222234322364237882254622546258792374632534 " +
+        "#334122363524757167662345446665374842635222023 #423222252513626268771545415453577872636215251 " +
+        "#443233344633767227571273525878246652343322222 #444234262612626267670445324443586862626235251 " +
+        "0111111477337344363441834636345473463735524773 0133235666254371642726427163271632725327255562 " +
+        "0146413747336163351633616345173361633616337672 0146622726436154261543615536154370552616427663 " +
+        "0167622616427155261553715526155361552626416752 0222222666227363271642726427164271643736326573 " +
+        "0255424646255172551725517255172541725527247562 1120753764552551450462554545 " +
+        "1122266364461462377133362385 1134376372371373276132462376 " +
+        "1143576375155055165165155155 1243474374164264164164164164 " +
+        "1245374361373385371361276134 1253685265155164164164165355 " +
+        "1342573472372272372372372372 1342673473273272272272273273 " +
+        "1353672272272372363372272374 1353672373272273372273272273 " +
+        "1353673273273273273273263253 1363673163273163363163273264 " +
+        "1364584263065164164164164264 1462583372272272372372372363 " +
+        "2122114774355565534741255115732463135511568655 2234423767338274251742147323652275223822237644 " +
+        "2244414767256382342832147315641374125622257663 2256225666264372424733366326622561036411267762 " +
+        "2266314647354373313732465137613562135512358872 2266423757246382224722285127422572225854335543 " +
+        "2355216565374374214631274226613661157402367753 2366524646344382223721366136622572234522357772 " +
+        "2377614537344273313712365226522462225522267772 2467325657564462214611374136522662226422177763 " +
+        "2478416546153470325512573247414652266543156651 2567336464571555116411562146301731268432566643 " +
+        "2576426556173462225522464237522652127422177752 3122123774165562533721365223752324725447257762 " +
+        "3133314767446274332731357222572222735617347573 3166723726535155123632268222254261552736426673 " +
+        "3212224874664462434722365213751323726447147752 3223223666337474361732257223672232732627327672 " +
+        "3232322576227364452642248322473232642826427673 3257732726425164223733267412164382642737424652 " +
+        "3322223775555372433722366123661332716537147762 3344344775363382214611374123553422836436157763 " +
+        "3355117464381463214531574302543405637255376743 3467455546253371125622475121372633715547146731 " +
+        "3476525546353361125611465112472733715657236631 4137522475216642275424555364551769732255222342 " +
+        "4214421276215652166643655254561655735577301552 4214532167322672245731637327273375753448521263 " +
+        "4215522277214662265722637255462666733357211462 4222112275113762266521656147562666734577342552 " +
+        "4222122274224842167413674154642645537686522642 4223222265223861256622666236562664625678322552 " +
+        "4223222375115751276423664263542735527677521641 4223222473226832367324574273732727426686222732 " +
+        "4223322266213761266612756145461645616677422562 4223522266322672245722637236272463744667521272 " +
+        "4223732257322673245742647326274475752337411163 4224222475315753176424564254551745616687222541 " +
+        "4224322484216742377424464273542746535486211542 4224513267223672255722637246272564735667422272 " +
+        "4225312375126751275424555263551746526677222542 4225722377224672264722637245462666852336222352 " +
+        "4226332385226752276443655454541778713255121432 4226622377125671165613636244371666733356222462 " +
+        "4312222373224852166522755245552745526787322452 4322222652237722467226572274623647227783325632 " +
+        "4323322375214851266512755245551645616677322552 4323422257222672336722637236272463734659533363 " +
+        "4324422276314762266612746245461656724467322462 4324523277123672254712627236272564734448332272 " +
+        "4325322385115851276522754155551756624566222541 4333221474226735367234572163732737325495512633 " +
+        "4335532267323681255732637317372466842137122333 4335622367233672154722727236272576742247322262 " +
+        "4336312384216752175534555163542778733355222432 4336633277224672154722637245262566842236322252 " +
+        "4433314366153771355711637136371454724568333462 4435312484226843377414654163641779642254423422 " +
+        "4445432376224762166622756246471568851246222232 5133324766236221472314768234264231744527447573 " +
+        "5222221677327432273222868235364242553736528573 5223117752272223743227574331544305548254476754 " +
+        "5255522754227211385513757313164341643626437672 5256541753318322186632546412155172551756325663 " +
+        "5333226764272103733137675341464314638156366743 5333245764463135654226667022272303647246457752 " +
+        "5333325764272124754237675131461413647255476742 5377733632227221376723536313154352553737425652 " +
+        "5456317542272013855237474330453414537155376743 5477525522255212677604437222283532856556126532 " +
+        "5576525522364213677415346211272632746556335621 5577625522255221576624437222271632716547236741 " +
+        "5676336322573212767415355121451625517355157632 6245246463271432833127673481436725376572213412 " +
+        "6255314646155172552315766255271541725527247561 6257513636235173453303766236163351733626227672 " +
+        "6266215447163353643216665163372622726436236750 6277415536254161565315656154271551714647125541 " +
+        "6312223783555461633415653156561533715436147651 6345423746246162374413857337182361712767313422 " +
+        "6366425537164271553225766154271542715427147661 6467216255281342744227564371452714526355256631 " +
+        "7223226787422656237352563326432273231942628335 7332226787423566237352362225522274252832528326 " +
+        "7333227785334743247232743328333382334823347233 7333326886222743338332573427433283342833438333 " +
+        "7344433779632374225732274233823338233482234722 7365634578522664227422383225722266222752237522 " +
+        "7365722358220563539344471415634175341753426435 7366643557632282325623283333832338223472234723 " +
+        "7366733558322664328343392215622266232652324422 7368862327433362235633273322923438123372324633 " +
+        "7377863226643372334624264242833338133382344733 7467852337532372226522383333822348332472245732 " +
+        "7566625577322652237312661227424283252832537322 7566634567221744447352562417532183321823227332 " +
+        "7577723358332734337233552427423283342833328233 7578843357423653238232472326522174342842326432 " +
+        "8122232577217355172541646326573172543725526574 8145513746335064361631657237363450643616327663 " +
+        "8146512726436154163441657227354370453624516672 8146522736437054271541667226354370453625525672 " +
+        "8156613625436155262531758326254460462625416672 8222222666227364271631747227463373643625426573 " +
+        "8233215655363272632714555155551632717327256461 8233323767236172351423765246372361823527236562 " +
+        "8235411756418245262441667316354271362724515773 8244423757246173362632657227372451634516237571 " +
+        "8245522645327145272452757326354370362714416673 8246502636428154362641677227255371552746425452 " +
+        "8255216455172361623615565164552712647136456652 8266623626336063163632847226264460543637415551 " +
+        "8267613526345063262622758135153440633525326671 8333432666417145172551656416563271351724526564 " +
+        "8456316346271261633525665163452712627236256651 9121122764245373452734547237772223724447237752 " +
+        "9121225672273532715427464266843225427364356732 9132106664372542814537345366752115416145475643 " +
+        "9156522627427154361642747504464131543616417662 9222125663164542714517255166844215465245566631 " +
+        "9222222666236362361733747326672232723727336662 9232223566236362462723627236682223723617336572 " +
+        "9233214666264372632826436146681123615327256562 9245523746337273361732858223282362733757323431 " +
+        "9255414656255172541724647136571222725527247561 9255514637255172451724647224572231824526236662 " +
+        "9333227673272542716527354266852215526155165632 9366525527254171541724657223372331714536236651 " +
+        "9465333656245271453713767223374453743766113321 "
+    ).Trim().Split(' ').Select(s=>new Glyph(s)).ToArray();
+    static readonly Glyph[] Hash=Samples.Where(g=>g.Digit=='#').ToArray();
+    static readonly Glyph[] Ones=Samples.Where(g=>g.Digit=='1').ToArray();
+    static readonly Glyph[] Digits=Samples.Where(g=>g.Digit!='#' && g.Digit!='1').ToArray();
+
+    static byte[] Pixels(Bitmap img) {
+        var bits=img.LockBits(new Rectangle(Point.Empty,img.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+        try {
+            var bytes=new byte[img.Width*img.Height*4];
+            Marshal.Copy(bits.Scan0,bytes,0,bytes.Length);
+            return bytes;
+        } finally { img.UnlockBits(bits); }
+    }
+
+    static double Match(byte[] gray,int start,int stride,Glyph[] set,int[] patch,out char digit,out double margin) {
+        int sum=0,sq=0,n=0,width=set==Ones?3:5;
+        digit=' ';
+        margin=0;
+        for(int y=0;y<9;y++,start+=stride)
+            for(int x=0;x<width;x++) {
+                int v=gray[start+x];
+                patch[n++]=v; sum+=v; sq+=v*v;
+            }
+        double norm=Math.Sqrt(sq-sum*sum/(double)n);
+        if(norm<18*Math.Sqrt(n)) return 0;
+        double best=0,second=0;
+        foreach(var g in set) {
+            double dot=0;
+            for(int i=0;i<n;i++) dot+=patch[i]*g.Weights[i];
+            if(dot>best) {
+                if(g.Digit!=digit) second=best;
+                best=dot; digit=g.Digit;
+            } else if(g.Digit!=digit && dot>second) second=dot;
+        }
+        margin=(best-second)/norm;
+        return best/norm;
+    }
+
+    struct Reading {
+        public string Id;
+        public double Total,Pos,Margin,Weakest;
+    }
+
+    // Keep alternative alignments: a narrow 1 can look like the edge of a wider digit.
+    static Hit ReadNumber(byte[] gray,int w,int[] patch,double hash) {
+        int stop=Math.Min(42,w-4);
+        var digits=new char[stop];
+        var scores=new double[stop];
+        var margins=new double[stop];
+        var ones=new double[stop];
+        var paths=new List<Reading>{new Reading{Id="",Pos=5.75,Margin=1,Weakest=1}};
+        var winner=paths[0];
+        int computed=4;
+        for(int length=1;length<=8 && paths.Count>0;length++) {
+            var next=new List<Reading>();
+            foreach(var path in paths) {
+                int center=(int)Math.Round(path.Pos);
+                for(int j=center-1;j<=center+1 && j<stop;j++) {
+                    while(computed<j) {
+                        int k=++computed, start=k;
+                        char unused;
+                        double gap;
+                        scores[k]=Match(gray,start,w,Digits,patch,out digits[k],out margins[k]);
+                        ones[k]=Match(gray,start,w,Ones,patch,out unused,out gap);
+                    }
+                    for(int t=0;t<2;t++) {
+                        bool narrow=t==1;
+                        double score=narrow?ones[j]:scores[j];
+                        double offset=j-path.Pos+(narrow?0.15:0);
+                        double gain=score-0.735-0.055*offset*offset-(narrow?0.079:0);
+                        if(score<0.59) continue;
+                        var r=new Reading{
+                            Id=path.Id+(narrow?'1':digits[j]),
+                            Total=path.Total+gain,
+                            Pos=path.Pos+offset*0.38+(narrow?2.9:4.65),
+                            Margin=narrow?path.Margin:Math.Min(path.Margin,margins[j]),
+                            Weakest=Math.Min(path.Weakest,score)
+                        };
+                        next.Add(r);
+                        if(r.Total>winner.Total) winner=r;
+                    }
+                }
+            }
+            paths=next.OrderByDescending(r=>r.Total).Take(5).ToList();
+        }
+        int count=winner.Id.Length, end=(int)Math.Round(winner.Pos);
+        if(count==0 || count>7 || end>=w-2) return null;
+        double quality=winner.Total/count+0.735;
+        if(quality<0.826 || winner.Weakest<0.72 || winner.Margin<0.018) return null;
+        // Don't accept a prefix when the next character remains visible.
+        int strokes=0;
+        for(int row=0;row<9;row++) {
+            int p=row*w+end;
+            if(gray[p]>145 || gray[p+1]>145) strokes++;
+        }
+        if(strokes>=4) {
+            // A new hash starts a separate tag, even in a crowd.
+            char ch;
+            double gap;
+            if(end+5>w || Match(gray,end,w,Hash,patch,out ch,out gap)<0.80) return null;
+        }
+        quality+=0.18*(hash-0.90)+0.2*(Math.Min(winner.Margin,0.12)-0.07);
+        if(quality<0.835 || (count<5 && quality<0.91)) return null;
+        if(count<5 || winner.Margin<0.065 || winner.Weakest<0.85 || hash<0.86 || strokes>=4)
+            quality=Math.Min(0.889,quality);
+        return new Hit(winner.Id,new Rectangle(0,0,end,9),Math.Min(1,quality));
+    }
+
+    static IEnumerable<Hit> Candidates(Bitmap img) {
+        var raw=Pixels(img);
+        int w=img.Width,h=img.Height;
+        var gray=new byte[w*h];
+        for(int i=0;i<gray.Length;i++) gray[i]=raw[i*4+1];
+        var patch=new int[45];
+        for(int y=0;y<=h-9;y++) for(int x=0;x<w-10;x++) {
+            int p=y*w+x;
+            if(gray[p+6*w+2]<95 || gray[p+6*w+2]-gray[p+8*w+2]<32) continue;
+            char ch;
+            double gap;
+            double hash=Match(gray,p,w,Hash,patch,out ch,out gap);
+            if(hash<0.80) continue;
+            // Fractional vertical positions are common when names move with the camera.
+            int width=Math.Min(48,w-x);
+            var strip=new byte[9*width];
+            for(int dy=-1;dy<=1;dy++) {
+                if(y+dy<0 || y+dy+9>h) continue;
+                for(int row=0;row<9;row++) for(int col=0;col<width;col++) {
+                    int k=p+row*w+col;
+                    strip[row*width+col]=(byte)((2*gray[k]+gray[k+dy*w])/3);
+                }
+                var hit=ReadNumber(strip,width,patch,hash);
+                if(hit==null) continue;
+                // Overlapping white and green tags can leave a convincing prefix.
+                int tint=0;
+                for(int row=0;row<9;row++) {
+                    int first=4*(p+row*w+2),last=4*(p+row*w+hit.Box.Width+1);
+                    tint+=raw[last+1]-raw[last+2]-raw[first+1]+raw[first+2];
+                }
+                if(tint>9*30) continue;
+                hit.Box.Offset(x,y);
+                yield return hit;
+            }
+        }
+    }
+
+
+    // Group slightly shifted readings of the same hash before combining them with OCR.
+    public static IEnumerable<Hit> Templates(Bitmap img) {
+        var pending=Candidates(img).OrderByDescending(a=>a.Score).ToList();
+        while(pending.Count>0) {
+            var box=pending[0].Box;
+            var group=pending.Where(a=>Math.Abs(a.Box.X-box.X)<5 && Math.Abs(a.Box.Y-box.Y)<5).ToList();
+            foreach(var item in group) pending.Remove(item);
+            var choices=group.GroupBy(a=>a.Id).Select(g=>new {
+                Best=g.First(), Count=g.Count(),
+                Rank=g.First().Score+Math.Min(3,g.Count()-1)*0.012+g.Key.Length*0.006
+            }).OrderByDescending(a=>a.Rank).ToArray();
+            var winner=choices[0];
+            var best=winner.Best;
+            if(winner.Count<2 && best.Score<0.90) continue;
+            if(best.Score<0.86) continue;
+            if(choices.Any(c=>c.Best.Id.Length>best.Id.Length && c.Best.Id.StartsWith(best.Id))) continue;
+            if(choices.Length>1) {
+                // A missing upper stroke makes 6 and 8 nearly indistinguishable.
+                if(best.Score<0.90 && choices.Any(c=>c.Best.Id!=best.Id &&
+                    c.Best.Id.Replace('6','8')==best.Id.Replace('6','8'))) continue;
+                if(winner.Rank-choices[1].Rank<0.03 && best.Score<0.90 && winner.Count<4) continue;
+                if(winner.Rank-choices[1].Rank<0.06) best.Score=Math.Min(best.Score,0.84);
+            }
+            yield return best;
+        }
+    }
+
+    static IEnumerable<Hit> ReadText(Bitmap crop, int zoom, OcrEngine engine, CancellationToken token) {
+        int w=crop.Width*zoom,h=crop.Height*zoom;
+        using(var scaled=new Bitmap(w,h))
+        using(var writer=new Windows.Storage.Streams.DataWriter()) {
+            using(var g=Graphics.FromImage(scaled)) {
+                g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                g.DrawImage(crop,0,0,w,h);
+            }
+            writer.WriteBytes(Pixels(scaled));
+            using(var image=SoftwareBitmap.CreateCopyFromBuffer(writer.DetachBuffer(),BitmapPixelFormat.Bgra8,w,h)) {
+                var job=engine.RecognizeAsync(image);
+                while(job.Status==Windows.Foundation.AsyncStatus.Started) {
+                    if(token.IsCancellationRequested) { job.Cancel(); yield break; }
+                    Thread.Sleep(10);
+                }
+                foreach(var line in job.GetResults().Lines) {
+                    var words=line.Words.ToArray();
+                    for(int i=0;i<words.Length;i++) {
+                        string text=words[i].Text;
+                        var r=words[i].BoundingRect;
+                        double left=r.X, right=r.Right;
+                        if(text=="#" && i+1<words.Length && words[i+1].BoundingRect.X-right<r.Height*0.5) {
+                            text+=words[++i].Text;
+                            right=words[i].BoundingRect.Right;
+                        }
+                        var m=Regex.Match(text,@"#([0-9]{1,7})[.,;:)\]]*$");
+                        if(!m.Success || (i+1<words.Length && words[i+1].BoundingRect.X-right<r.Height*0.3
+                            && Regex.IsMatch(words[i+1].Text,@"^[0-9]"))) continue;
+                        left+=(right-left)*m.Index/text.Length;
+                        var box=Rectangle.FromLTRB((int)(left/zoom),(int)(r.Y/zoom),
+                            (int)Math.Ceiling(right/zoom),(int)Math.Ceiling(r.Bottom/zoom));
+                        if(box.Right<crop.Width-1 && box.Left>0 && box.Top>0 && box.Bottom<crop.Height)
+                            yield return new Hit(m.Groups[1].Value,box,box.Height>=11?1.0:0.84);
+                    }
+                }
+            }
+        }
+    }
+
+    public static List<Hit> Find(Bitmap crop,CancellationToken token) {
+        var all=new List<Hit>();
+        var engine=OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("en-US"))
+            ?? OcrEngine.TryCreateFromUserProfileLanguages();
+        // Overlap keeps a number crossing a tile boundary intact.
+        int tile=Math.Min(1400,(int)OcrEngine.MaxImageDimension/2);
+        for(int y=0;y<crop.Height;y+=tile-60) {
+            for(int x=0;x<crop.Width;x+=tile-160) {
+                token.ThrowIfCancellationRequested();
+                var rect=new Rectangle(x,y,Math.Min(tile,crop.Width-x),Math.Min(tile,crop.Height-y));
+                using(var part=crop.Clone(rect,PixelFormat.Format32bppArgb)) {
+                    IEnumerable<Hit> hits=Templates(part);
+                    if(engine!=null) hits=hits.Concat(ReadText(part,2,engine,token));
+                    foreach(var hit in hits) {
+                        hit.Box.Offset(x,y);
+                        all.Add(hit);
+                    }
+                }
+                if(rect.Right==crop.Width) break;
+            }
+            if(y+tile>=crop.Height) break;
+        }
+        var result=new List<Hit>();
+        foreach(var hit in all.OrderByDescending(a=>a.Score).ThenByDescending(a=>a.Id.Length)) {
+            var other=result.FirstOrDefault(a=>Math.Abs(a.Box.X-hit.Box.X)<5 && Math.Abs(a.Box.Y-hit.Box.Y)<(a.Id==hit.Id?9:5));
+            if(other==null) result.Add(hit);
+            else if(other.Id.Length<hit.Id.Length && hit.Id.EndsWith(other.Id)) {
+                other.Id=hit.Id; other.Box=hit.Box; other.Score=0.84;
+            }
+            else if(other.Id!=hit.Id && other.Score-hit.Score<0.035) other.Score=Math.Min(other.Score,0.84);
+        }
+        return result.OrderBy(a=>a.Box.Y).ThenBy(a=>a.Box.X).ToList();
+    }
+}
+public class ScannerWindow : Form {
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr GetProp(IntPtr hwnd,string name);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd,int message,IntPtr value,IntPtr pid);
+    static readonly IntPtr workerId=new IntPtr(System.Diagnostics.Process.GetCurrentProcess().Id);
+    static readonly IntPtr binder=new IntPtr(long.Parse(Environment.GetEnvironmentVariable("MJScannerWindow")));
+    [Flags] enum Options { CloseOnCopy=1, Hash=2, Unique=4, Magnifier=8, List=16 }
+    readonly Options options=(Options)GetProp(binder,"MJScannerFlags").ToInt32();
+    bool EnabledOption(Options option) { return (options & option)!=0; }
+    readonly Bitmap frame;
+    readonly List<ButtonArea> buttons=new List<ButtonArea>();
+    readonly HashSet<string> selected=new HashSet<string>();
+    static Color Theme(string key) {
+        return Color.FromArgb(unchecked((int)GetProp(binder,"MJScanner_"+key).ToInt64()));
+    }
+    readonly Color side=Theme("side"),card=Theme("card"),line=Theme("line2"),ink=Theme("hi"),
+        muted=Theme("dimL"),accent=Theme("acc"),hover=Theme("hoverFill"),chosen=Theme("sel"),
+        onAccent=Theme("onacc"),accentHot=Theme("accH"),accentText=Theme("accL");
+    readonly Font title,small,number;
+    List<Hit> hits=new List<Hit>();
+    Point mouse,origin;
+    Rectangle area;
+    bool dragging,busy;
+    int zoom=4,scroll;
+    string note="";
+    Hit pending;
+    CancellationTokenSource request;
+    class ButtonArea {
+        public Rectangle Bounds;
+        public Action Click;
+        public Hit Item;
+    }
+    public static void Run(int pid,string signal) {
+        try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch(EntryPointNotFoundException) {}
+        using(var parent=System.Diagnostics.Process.GetProcessById(pid))
+        using(var done=EventWaitHandle.OpenExisting(signal+"-done"))
+        using(var start=EventWaitHandle.OpenExisting(signal)) {
+            while(!parent.HasExited) {
+                if(!start.WaitOne(500)) continue;
+                if(parent.HasExited) break;
+                var target=GetProp(binder,"MJScannerTarget");
+                var screen=Screen.FromHandle(GetForegroundWindow()).Bounds;
+                using(var image=new Bitmap(screen.Width,screen.Height)) {
+                    using(var g=Graphics.FromImage(image)) {
+                        if(target==IntPtr.Zero || (target!=binder && GetForegroundWindow()!=target)) {
+                            done.Set();
+                            continue;
+                        }
+                        g.CopyFromScreen(screen.Location,Point.Empty,image.Size);
+                    }
+                    using(var window=new ScannerWindow(image))
+                    using(var timer=new System.Windows.Forms.Timer()) {
+                        window.Bounds=screen;
+                        timer.Interval=500;
+                        timer.Tick+=delegate { if(parent.HasExited) window.Close(); };
+                        timer.Start();
+                        window.ShowDialog();
+                        done.Set();
+                    }
+                }
+            }
+        }
+    }
+
+    public ScannerWindow(Bitmap image) {
+        frame=image;
+        DoubleBuffered=true;
+        AutoScaleMode=AutoScaleMode.None;
+        FormBorderStyle=FormBorderStyle.None;
+        StartPosition=FormStartPosition.Manual;
+        TopMost=true;
+        ShowInTaskbar=false;
+        KeyPreview=true;
+        string family=Environment.GetEnvironmentVariable("MJScannerFont");
+        Font=new Font(family,14,FontStyle.Regular,GraphicsUnit.Pixel);
+        number=new Font(family,14,FontStyle.Bold,GraphicsUnit.Pixel);
+        title=new Font(family,17,FontStyle.Bold,GraphicsUnit.Pixel);
+        small=new Font(family,13,FontStyle.Regular,GraphicsUnit.Pixel);
+        Disposed+=delegate { title.Dispose(); small.Dispose(); number.Dispose(); Font.Dispose(); };
+        Cursor=Cursors.Cross;
+        Shown+=delegate { Activate(); mouse=PointToClient(Cursor.Position); };
+        Deactivate+=delegate { Close(); };
+        FormClosed+=delegate { if(request!=null) request.Cancel(); };
+    }
+    protected override void OnKeyDown(KeyEventArgs e) {
+        if(e.KeyCode==Keys.Escape) Close();
+        if(e.Control && e.KeyCode==Keys.C) CopyGroup();
+    }
+    protected override void OnMouseWheel(MouseEventArgs e) {
+        if(!dragging && !area.IsEmpty && PanelRect().Contains(e.Location))
+            scroll=Math.Max(0,Math.Min(Math.Max(0,Rows().Count-Capacity()),scroll-Math.Sign(e.Delta)));
+        else zoom=Math.Max(2,Math.Min(8,zoom+Math.Sign(e.Delta)));
+        Invalidate();
+    }
+    protected override void OnMouseMove(MouseEventArgs e) {
+        mouse=e.Location;
+        Cursor=!dragging && buttons.Any(b=>b.Bounds.Contains(mouse))?Cursors.Hand:Cursors.Cross;
+        if(dragging) area=Rectangle.Intersect(ClientRectangle,Rectangle.FromLTRB(
+            Math.Min(mouse.X,origin.X),Math.Min(mouse.Y,origin.Y),
+            Math.Max(mouse.X,origin.X),Math.Max(mouse.Y,origin.Y)));
+        Invalidate();
+    }
+    protected override void OnMouseDown(MouseEventArgs e) {
+        if(e.Button!=MouseButtons.Left) return;
+        var btn=buttons.LastOrDefault(b=>b.Bounds.Contains(e.Location));
+        if(btn!=null) { btn.Click(); Invalidate(); return; }
+        if(request!=null) request.Cancel();
+        Capture=true;
+        origin=mouse=e.Location;
+        dragging=true;
+        area=Rectangle.Empty;
+        ResetResults();
+    }
+    void ResetResults() {
+        busy=false; scroll=0; pending=null; note="";
+        hits.Clear(); selected.Clear(); buttons.Clear();
+        Invalidate();
+    }
+    protected override async void OnMouseUp(MouseEventArgs e) {
+        if(!dragging || e.Button!=MouseButtons.Left) return;
+        OnMouseMove(e);
+        dragging=false; Capture=false;
+        if(area.Width<10 || area.Height<9) { area=Rectangle.Empty; Invalidate(); return; }
+        busy=true;
+        var rect=area;
+        request=new CancellationTokenSource();
+        var token=request.Token;
+        Invalidate();
+        try {
+            using(var part=frame.Clone(rect,PixelFormat.Format32bppArgb)) {
+                var found=await Task.Run(()=>Scan.Find(part,token));
+                if(token.IsCancellationRequested || IsDisposed) return;
+                foreach(var hit in found) hit.Box.Offset(rect.Location);
+                hits=found;
+                if(hits.Count==0) note="Ничего не найдено. Выделите заново";
+            }
+        } catch(OperationCanceledException) {}
+        catch(Exception) { if(!token.IsCancellationRequested) note="Ошибка OCR. Проверьте языки Windows"; }
+        finally { if(!token.IsCancellationRequested && !IsDisposed) { busy=false; Invalidate(); } }
+    }
+    List<Hit> Rows() {
+        return EnabledOption(Options.Unique)
+            ?hits.GroupBy(h=>h.Id).Select(g=>g.OrderByDescending(h=>h.Score).First()).ToList():hits;
+    }
+    void Copy(IEnumerable<string> ids) {
+        var list=ids.ToArray();
+        if(list.Length==0) { note="Сначала проверьте статики с ?"; return; }
+        string prefix=EnabledOption(Options.Hash)?"#":"";
+        try { Clipboard.SetText(String.Join(" ",list.Select(id=>prefix+id))); }
+        catch(ExternalException) { note="Буфер занят. Повторите"; return; }
+        foreach(string id in list.Distinct().Take(20).Reverse())
+            PostMessage(binder,0x8051,new IntPtr(int.Parse("1"+id)),workerId);
+        if(EnabledOption(Options.CloseOnCopy)) { Close(); return; }
+        note=list.Length==1?"Скопировано  "+list[0]:"Скопировано статиков: "+list.Length;
+        selected.Clear(); pending=null;
+        Invalidate();
+    }
+    void CopyGroup() {
+        if(busy || hits.Count==0) return;
+        Copy(Rows().Where(h=>h.Score>=0.9 && (selected.Count==0 || selected.Contains(h.Id))).Select(h=>h.Id));
+    }
+    void Pick(Hit h) {
+        if(h.Score<0.9) {
+            if(pending!=h) { pending=h; note="Сверьте статик. Ещё клик для выбора"; return; }
+            h.Score=1;
+        }
+        pending=null;
+        if((ModifierKeys&Keys.Control)!=0) {
+            if(!selected.Add(h.Id)) selected.Remove(h.Id);
+            note="Выбрано: "+selected.Count;
+        } else Copy(new[]{h.Id});
+    }
+
+    const int RowHeight=40;
+    int Capacity() { return Math.Min(12,Math.Max(1,(Height-174)/RowHeight)); }
+    Rectangle PanelRect() {
+        if(!EnabledOption(Options.List) || area.IsEmpty) return Rectangle.Empty;
+        int n=Math.Min(Capacity(),Rows().Count);
+        int x=area.Left+area.Width/2<Width/2?Width-296:16;
+        return new Rectangle(x,16,280, n==0?92:138+n*RowHeight);
+    }
+    static GraphicsPath Rounded(Rectangle r,int radius) {
+        var path=new GraphicsPath();
+        int d=radius*2;
+        path.AddArc(r.X,r.Y,d,d,180,90);
+        path.AddArc(r.Right-d,r.Y,d,d,270,90);
+        path.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);
+        path.AddArc(r.X,r.Bottom-d,d,d,90,90);
+        path.CloseFigure();
+        return path;
+    }
+    static void Box(Graphics g,Rectangle r,int radius,Color fill,Color border=default(Color)) {
+        using(var path=Rounded(r,radius))
+        using(var brush=new SolidBrush(fill)) {
+            g.FillPath(brush,path);
+            if(!border.IsEmpty) using(var pen=new Pen(border)) g.DrawPath(pen,path);
+        }
+    }
+    static void TextAt(Graphics g,string value,Font font,Rectangle r,Color color,bool center=false) {
+        TextRenderer.DrawText(g,value,font,r,color,TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|
+            TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|(center?TextFormatFlags.HorizontalCenter:TextFormatFlags.Left));
+    }
+    static void CopyIcon(Graphics g,int x,int y,Color color,bool check) {
+        using(var pen=new Pen(color,1.6f)) {
+            pen.LineJoin=LineJoin.Round;
+            if(check) g.DrawLines(pen,new[]{new Point(x,y+7),new Point(x+5,y+12),new Point(x+14,y+2)});
+            else {
+                using(var path=Rounded(new Rectangle(x+4,y+4,10,11),2)) g.DrawPath(pen,path);
+                g.DrawLines(pen,new[]{new Point(x,y+10),new Point(x,y),new Point(x+10,y)});
+            }
+        }
+    }
+    void Result(Graphics g,Rectangle r,Hit h,bool tag) {
+        buttons.Add(new ButtonArea{Bounds=r,Click=()=>Pick(h),Item=h});
+        bool hot=r.Contains(mouse),picked=selected.Contains(h.Id);
+        int x=r.X+(tag?9:12),mid=r.Y+r.Height/2;
+        Box(g,r,tag?7:9,picked?chosen:hot?hover:card,picked||hot?accent:tag?line:Color.Empty);
+        TextAt(g,"#"+h.Id,number,new Rectangle(x,r.Y,80,r.Height),ink);
+        if(h.Score<0.9) {
+            var badge=new Rectangle(tag?r.Right-44:x+82,mid-9,18,18);
+            Box(g,badge,9,chosen);
+            TextAt(g,"?",number,badge,accentText,true);
+        }
+        CopyIcon(g,r.Right-(tag?22:28),mid-7,hot||picked?accentText:muted,picked);
+    }
+    void DrawPanel(Graphics g,Rectangle panel) {
+        int x=panel.X+14,y=panel.Y+12;
+        Box(g,panel,14,side,line);
+        var rows=Rows();
+        using(var pen=new Pen(accent,2)) {
+            g.DrawEllipse(pen,x+2,y+7,12,12);
+            g.DrawLine(pen,x+13,y+18,x+18,y+23);
+        }
+        TextAt(g,"Сканер статиков",title,new Rectangle(x+29,y,160,30),ink);
+        var count=new Rectangle(x+184,y+4,32,22);
+        Box(g,count,7,chosen);
+        TextAt(g,rows.Count.ToString(),number,count,accentText,true);
+        var close=new Rectangle(x+224,y,28,28);
+        buttons.Add(new ButtonArea{Bounds=close,Click=Close});
+        bool hot=close.Contains(mouse);
+        if(hot) Box(g,close,7,Color.FromArgb(229,72,77));
+        using(var pen=new Pen(hot?Color.White:muted,1.6f)) {
+            g.DrawLine(pen,close.X+9,y+9,close.X+19,y+19);
+            g.DrawLine(pen,close.X+19,y+9,close.X+9,y+19);
+        }
+        y+=40;
+        for(int i=scroll;i<Math.Min(rows.Count,scroll+Capacity());i++,y+=RowHeight)
+            Result(g,new Rectangle(x,y,252,34),rows[i],false);
+        if(rows.Count>Capacity()) {
+            int track=Capacity()*RowHeight-6, thumb=track*Capacity()/rows.Count;
+            Box(g,new Rectangle(panel.Right-8,panel.Y+52+scroll*track/rows.Count,3,Math.Max(4,thumb)),1,accent);
+        }
+        if(rows.Count>0) {
+            var copy=new Rectangle(x,y+5,252,37);
+            bool enabled=rows.Any(h=>h.Score>=0.9);
+            if(enabled) buttons.Add(new ButtonArea{Bounds=copy,Click=CopyGroup});
+            Box(g,copy,9,enabled?(copy.Contains(mouse)?accentHot:accent):card);
+            string label=selected.Count>0?"Скопировать выбранные":rows.Any(h=>h.Score<0.9)?"Скопировать без ?":"Скопировать все";
+            TextAt(g,enabled?label:"Сверьте статики с ?",number,copy,enabled?onAccent:muted,true);
+            y+=49;
+        }
+        string msg=busy?"Распознавание…":note!=""?note:rows.Count>Capacity()?"Прокрутка списка колёсиком":"Ctrl + клик для выбора нескольких";
+        TextAt(g,msg,small,new Rectangle(x,y,252,24),muted,true);
+    }
+    void Tip(Graphics g,string text) {
+        int w=Math.Min(Width-24,TextRenderer.MeasureText(text,Font).Width+32);
+        var r=new Rectangle((Width-w)/2,Height-62,w,40);
+        Box(g,r,10,side,line);
+        TextAt(g,text,Font,r,ink,true);
+    }
+    void Magnify(Graphics g,Rectangle source,Point anchor,int factor) {
+        if(!EnabledOption(Options.Magnifier)) return;
+        int w=source.Width*factor,h=source.Height*factor;
+        int x=anchor.X+w+24<Width?anchor.X+16:Math.Max(0,anchor.X-w-16);
+        int y=anchor.Y+h+24<Height?anchor.Y+16:Math.Max(0,anchor.Y-h-16);
+        var panel=dragging?Rectangle.Empty:PanelRect();
+        if(panel.Contains(anchor) && w+panel.Width+40<=Width) {
+            x=panel.Left<Width/2?panel.Right+12:panel.Left-w-12;
+            y=Math.Max(6,Math.Min(Height-h-6,anchor.Y-h/2));
+        }
+        var dst=new Rectangle(x,y,w,h);
+        var state=g.Save();
+        Box(g,Rectangle.Inflate(dst,4,4),10,side,line);
+        using(var clip=Rounded(dst,7)) g.SetClip(clip);
+        g.FillRectangle(Brushes.Black,dst);
+        g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+        g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
+        g.DrawImage(frame,dst,source,GraphicsUnit.Pixel);
+        g.Restore(state);
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        var g=e.Graphics;
+        buttons.Clear();
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        g.DrawImageUnscaled(frame,0,0);
+        using(var dim=new SolidBrush(Color.FromArgb(96,0,0,0))) g.FillRectangle(dim,ClientRectangle);
+        if(!area.IsEmpty) {
+            g.DrawImage(frame,area,area,GraphicsUnit.Pixel);
+            using(var pen=new Pen(accent,2)) g.DrawRectangle(pen,area);
+        }
+        if(dragging) {
+            Magnify(g,new Rectangle(mouse.X-24,mouse.Y-10,48,20),mouse,zoom);
+            return;
+        }
+        var panel=PanelRect();
+        if(area.IsEmpty)
+            Tip(g,"Выделите область мышью"+(EnabledOption(Options.Magnifier)?"   ·   Колесо — лупа":"")+"   ·   Esc — выход");
+        else if(!panel.IsEmpty) DrawPanel(g,panel);
+        else if(busy || note!="") Tip(g,busy?"Распознавание…":note);
+        foreach(var hit in hits) {
+            var h=hit;
+            var b=h.Box;
+            if(panel.IntersectsWith(b)) continue;
+            int w=TextRenderer.MeasureText("#"+h.Id,number).Width+(h.Score<0.9?54:34);
+            int y=b.Y+b.Height/2-14;
+            foreach(var r in new[]{new Rectangle(b.Right+6,y,w,28),new Rectangle(b.Left-w-6,y,w,28),
+                                  new Rectangle(b.X,b.Bottom+5,w,28),new Rectangle(b.X,b.Y-33,w,28)}) {
+                if(!ClientRectangle.Contains(r) || panel.IntersectsWith(r) || buttons.Any(a=>a.Bounds.IntersectsWith(r))
+                    || hits.Any(a=>a.Box.IntersectsWith(r))) continue;
+                Result(g,r,h,true);
+                break;
+            }
+        }
+        var over=buttons.LastOrDefault(b=>b.Bounds.Contains(mouse));
+        var active=over==null?pending:over.Item;
+        if(active!=null) {
+            var rect=active.Box;
+            rect.Inflate(3,3);
+            using(var pen=new Pen(accent,2)) g.DrawRectangle(pen,rect);
+            Magnify(g,rect,mouse,Math.Min(zoom,Math.Max(1,Width/2/rect.Width)));
+        } else if(over==null && area.IsEmpty)
+            Magnify(g,new Rectangle(mouse.X-24,mouse.Y-10,48,20),mouse,zoom);
+    }
+}
+// MJScannerSource
+*/
+
 class Clicker {
     static hotkey := "", timer := 0, running := false
     static ignoreFirstLeftUp := false
@@ -12710,7 +13907,7 @@ class Clicker {
             try Hotkey(this.hotkey, "Off")
         this.hotkey := ""
         if Cfg.ClickerEnabled && Cfg.ClickerKey != "" {
-            key := "$~*" Cfg.ClickerKey
+            key := "$~*" LatinKey.Physical(Cfg.ClickerKey)
             try {
                 Hotkey(key, (*) => Clicker.Start(), "On")
                 this.hotkey := key
@@ -12729,9 +13926,9 @@ class Clicker {
     }
 
     static Start() {
-        if !Cfg.ClickerEnabled || !GameActive()
+        if ReportClicker.on || !Cfg.ClickerEnabled || !GameActive()
             return
-        key := LatinKey.BaseKey(Cfg.ClickerKey)
+        key := LatinKey.Physical(LatinKey.BaseKey(Cfg.ClickerKey))
         if !GetKeyState(key, "P")
             return
         if Cfg.ClickerMode = "toggle" && this.running {
@@ -12752,7 +13949,7 @@ class Clicker {
     }
 
     static Tick() {
-        key := LatinKey.BaseKey(Cfg.ClickerKey)
+        key := LatinKey.Physical(LatinKey.BaseKey(Cfg.ClickerKey))
         if !GameActive() || (Cfg.ClickerMode = "hold" && !GetKeyState(key, "P")) {
             this.Stop()
             return
@@ -12797,6 +13994,390 @@ class Clicker {
             UI.ih.Stop()
     }
 }
+
+class ReportClicker {
+    static on := false, busy := false, hot := "", pace := 1
+
+    static Apply() {
+        this.on := false
+        HotIf(HotCond("reportGame", (*) => GameActive()))
+        try {
+            if this.hot != ""
+                Hotkey(this.hot, "Off")
+            this.hot := ""
+            if Cfg.ReportKey != "" && !Settings.KeyOwner(Cfg.ReportKey, "reportKey") {
+                key := "$" LatinKey.Physical(Cfg.ReportKey)
+                Hotkey(key, (*) => ReportClicker.Toggle(), "On")
+                this.hot := key
+            }
+        } catch {
+            Toast("Не удалось назначить клавишу репортов")
+        } finally HotIf()
+    }
+
+    static Toggle() {
+        if this.busy
+            this.on := false
+        else if GameActive() {
+            Clicker.Stop()
+            this.hwnd := GameActive()
+            this.busy := this.on := true
+            KeyWait(LatinKey.Physical(LatinKey.BaseKey(Cfg.ReportKey)))
+            SetTimer(() => ReportClicker.Run(), -1)
+            return
+        }
+        KeyWait(LatinKey.Physical(LatinKey.BaseKey(Cfg.ReportKey)))
+    }
+
+    static Active() {
+        if !this.on || !WinActive("ahk_id " this.hwnd)
+            return this.on := false
+        WinGetPos(&x, &y, &w, &h, this.hwnd)
+        this.ox := x, this.oy := y
+        if w != this.width || h != this.height || this.Px(this.SX(1130), this.SY(1013)) = 0x181818
+            return this.on := false
+        if !WinActive("ahk_id " this.hwnd)
+            this.on := false
+        return this.on
+    }
+
+    static Run() {
+        timer := false
+        try {
+            if !this.on || !WinActive("ahk_id " this.hwnd)
+                return
+            WinGetPos(&x, &y, &w, &h, this.hwnd)
+            this.ox := x, this.oy := y
+            this.width := w, this.height := h
+            if Cfg.ReportRes != "auto" {
+                dims := StrSplit(Cfg.ReportRes, "x")
+                w := Integer(dims[1]), h := Integer(dims[2])
+            }
+            if w < 640 || h < 360 || w > this.width || h > this.height {
+                Toast("Проверьте разрешение игры в настройках кликера")
+                return
+            }
+            this.SetScale(w, h)
+            this.ClickGap := [4, 1, 0][Cfg.ReportSpeed]
+            this.Pace := [12, 1, 0][Cfg.ReportSpeed]
+            this.pendingRow := -1
+            this.InitPx()
+            timer := DllCall("winmm\timeBeginPeriod", "UInt", 1) = 0
+            ProcessSetPriority("H")
+            Overlay.UpdateIndicator()
+            Toast("Поиск репортов включён")
+            while this.Active() {
+                this.Pass()
+                Sleep(this.Pace)
+            }
+        } catch {
+            Toast("Не удалось проверить окно репортов")
+        } finally {
+            this.on := false
+            if timer
+                DllCall("winmm\timeEndPeriod", "UInt", 1)
+            try ProcessSetPriority("A")
+            this.FreeSnap()
+            if this.hdc
+                DllCall("ReleaseDC", "Ptr", 0, "Ptr", this.hdc)
+            this.hdc := 0, this.fast := false, this.busy := false
+            Overlay.UpdateIndicator()
+        }
+    }
+
+    static CheckX := 332, CheckY0 := 220, CheckStep := 147
+    static ClickX := 680, ClickY0 := 230, ClickStep := 134
+    static FieldX := 1234, FieldY := 1032
+    static FieldReadyX := 1500, FieldReadyY := 1032, ReadyMax := 6000
+    static pendingRow := -1, pendUntil := 0, PendMax := 6000
+    static Cards := 7
+    static ClickGap := 1
+    static Main := 0x222222
+    static MainTol := 1
+    static Taken := 0xB3264E
+    static Green := 0x156C15
+    static WaitMax := 8000
+    static LooseTol := 6
+    static IconPts := [[675, 549], [735, 549], [675, 621], [735, 621]]
+
+    static Probe := [[6, 0], [0, 10], [6, 10], [0, 20]]
+
+    static fast := false, hdc := 0, hwnd := 0, ox := 0, oy := 0
+    static useSnap := false, sdc := 0, sbm := 0, sold := 0, sbits := 0, sw := 0, sh := 0
+
+    static InitPx() {
+        this.fast := false
+        this.FreeSnap()
+        try {
+            this.hdc := DllCall("GetDC", "Ptr", 0, "Ptr")
+            if !this.hdc || !this.hwnd
+                return
+            ok := 0
+            for p in [[this.CheckX, this.CheckY0], [this.CheckX, this.CheckY0 + this.CheckStep * 3], [this.ClickX, this.ClickY0]] {
+                if this.PxFast(p[1], p[2]) = Integer(PixelGetColor(p[1], p[2]))
+                    ok++
+            }
+            this.fast := ok >= 2
+            if this.fast
+                this.InitSnap()
+        }
+    }
+
+    static InitSnap() {
+        mx := 0, my := 0
+        for p in this.Probe {
+            mx := Max(mx, p[1])
+            my := Max(my, p[2])
+        }
+        w := mx + 1
+        h := this.CheckStep * (this.Cards - 1) + my + 1
+        sdc := DllCall("CreateCompatibleDC", "Ptr", this.hdc, "Ptr")
+        if !sdc
+            return
+        bi := Buffer(40, 0)
+        NumPut("UInt", 40, bi, 0)
+        NumPut("Int", w, bi, 4)
+        NumPut("Int", -h, bi, 8)
+        NumPut("UShort", 1, bi, 12)
+        NumPut("UShort", 32, bi, 14)
+        bits := 0
+        hbm := DllCall("CreateDIBSection", "Ptr", sdc, "Ptr", bi, "UInt", 0, "Ptr*", &bits, "Ptr", 0, "UInt", 0, "Ptr")
+        if !hbm || !bits {
+            DllCall("DeleteDC", "Ptr", sdc)
+            return
+        }
+        this.sold := DllCall("SelectObject", "Ptr", sdc, "Ptr", hbm, "Ptr")
+        this.sdc := sdc, this.sbm := hbm, this.sbits := bits, this.sw := w, this.sh := h
+        try {
+            this.Snap()
+            ok := 0
+            for k in [0, 3] {
+                if this.SnapPx(0, this.CheckStep * k) = Integer(PixelGetColor(this.CheckX, this.CheckY0 + this.CheckStep * k))
+                    ok++
+            }
+            if ok < 2 {
+                this.FreeSnap()
+                return
+            }
+            t0 := 0, t1 := 0, t2 := 0
+            DllCall("QueryPerformanceCounter", "Int64*", &t0)
+            loop 15
+                this.Snap()
+            DllCall("QueryPerformanceCounter", "Int64*", &t1)
+            loop 15 {
+                loop this.Cards
+                    this.PxFast(this.CheckX, this.CheckY0 + this.CheckStep * (A_Index - 1))
+            }
+            DllCall("QueryPerformanceCounter", "Int64*", &t2)
+            if t1 - t0 <= t2 - t1
+                this.useSnap := true
+            else
+                this.FreeSnap()
+        } catch
+            this.FreeSnap()
+    }
+
+    static FreeSnap() {
+        this.useSnap := false
+        this.sbits := 0
+        if this.sdc {
+            if this.sold
+                DllCall("SelectObject", "Ptr", this.sdc, "Ptr", this.sold)
+            if this.sbm
+                DllCall("DeleteObject", "Ptr", this.sbm)
+            DllCall("DeleteDC", "Ptr", this.sdc)
+        }
+        this.sdc := 0, this.sbm := 0, this.sold := 0
+    }
+
+    static Snap() {
+        if !this.sdc
+            throw Error("snap")
+        if !DllCall("gdi32\BitBlt", "Ptr", this.sdc, "Int", 0, "Int", 0, "Int", this.sw, "Int", this.sh, "Ptr", this.hdc, "Int", this.CheckX + this.ox, "Int", this.CheckY0 + this.oy, "UInt", 0x00CC0020, "Int")
+            throw Error("snap")
+    }
+
+    static SnapPx(dx, dy) {
+        if !this.sbits
+            throw Error("px")
+        return NumGet(this.sbits, (dy * this.sw + dx) * 4, "UInt") & 0xFFFFFF
+    }
+
+    static Col(k, dx, dy) {
+        if this.useSnap
+            return this.SnapPx(dx, this.CheckStep * k + dy)
+        return this.Px(this.CheckX + dx, this.CheckY0 + this.CheckStep * k + dy)
+    }
+
+    static PxFast(x, y) {
+        v := DllCall("gdi32\GetPixel", "Ptr", this.hdc, "Int", x + this.ox, "Int", y + this.oy, "UInt")
+        if v = 0xFFFFFFFF
+            throw Error("px")
+        return ((v & 0xFF) << 16) | (v & 0xFF00) | ((v >> 16) & 0xFF)
+    }
+
+    static Px(x, y) {
+        return this.fast ? this.PxFast(x, y) : Integer(PixelGetColor(x, y))
+    }
+    static baseSet := 0, resW := 1920, resH := 1080
+
+    static SetScale(w, h) {
+        if !this.baseSet
+            this.baseSet := {cx: this.CheckX, cy: this.CheckY0, cs: this.CheckStep, kx: this.ClickX, ky: this.ClickY0, ks: this.ClickStep
+                , fx: this.FieldX, fy: this.FieldY, rx: this.FieldReadyX, ry: this.FieldReadyY
+                , ic: [[675, 549], [735, 549], [675, 621], [735, 621]]
+                , pr: [[6, 0], [0, 10], [6, 10], [0, 20]]}
+        b := this.baseSet
+        ax := w / 1920
+        ay := h / 1080
+        this.resW := w, this.resH := h
+        this.CheckX := Round(b.cx * ax), this.CheckY0 := Round(b.cy * ay), this.CheckStep := Round(b.cs * ay)
+        this.ClickX := Round(b.kx * ax), this.ClickY0 := Round(b.ky * ay), this.ClickStep := Round(b.ks * ay)
+        this.FieldX := Round(b.fx * ax), this.FieldY := Round(b.fy * ay)
+        this.FieldReadyX := Round(b.rx * ax), this.FieldReadyY := Round(b.ry * ay)
+        for nm, arr in Map("IconPts", b.ic, "Probe", b.pr) {
+            out := []
+            for p in arr
+                out.Push([Round(p[1] * ax), Round(p[2] * ay)])
+            this.%nm% := out
+        }
+    }
+
+    static SX(v) => Round(v * this.resW / 1920)
+    static SY(v) => Round(v * this.resH / 1080)
+    static Pass() {
+        ; Only the row we clicked can confirm a delayed selection.
+        if this.pendingRow >= 0 {
+            if A_TickCount >= this.pendUntil
+                this.pendingRow := -1
+            else if this.RowTaken(this.pendingRow) {
+                this.GoToField(this.pendingRow)
+                return
+            }
+        }
+        if this.useSnap
+            this.Snap()
+        loop this.Cards {
+            k := A_Index - 1
+            if k = this.pendingRow && A_TickCount < this.retryAt
+                continue
+            c := this.Col(k, 0, 0)
+            if this.IsSkip(c)
+                continue
+            loose := k = 0 && this.Near(c, this.Main, this.LooseTol) && !this.EmptyIcon()
+            if !loose && (!this.Near(c, this.Main, this.MainTol) || !this.Probes(k))
+                continue
+            this.Grab(k)
+            return
+        }
+    }
+
+    static RowTaken(k) => this.IsTaken(this.Px(this.CheckX, this.CheckY0 + this.CheckStep * k))
+
+    static EmptyIcon() {
+        n := 0
+        for p in this.IconPts {
+            try c := this.Px(p[1], p[2])
+            catch
+                return true
+            r := (c >> 16) & 0xFF, g := (c >> 8) & 0xFF, b := c & 0xFF
+            lo := Min(r, g, b), hi := Max(r, g, b)
+            if lo >= 90 && hi <= 190 && hi - lo <= 14
+                n++
+        }
+        return n >= 3
+    }
+
+    static Probes(k) {
+        for p in this.Probe {
+            try c := this.Col(k, p[1], p[2])
+            catch
+                return false
+            if !this.Near(c, this.Main, this.MainTol)
+                return false
+        }
+        return true
+    }
+
+    static Grab(k) {
+        cy := this.CheckY0 + this.CheckStep * k
+        my := this.ClickY0 + this.ClickStep * k
+        loop 80 {
+            clicked := A_Index
+            if !this.Active()
+                return
+            MouseClick("left", this.ClickX, my, 1, 0)
+            Sleep(this.ClickGap)
+            c := this.Px(this.CheckX, cy)
+            if this.IsTaken(c) {
+                this.GoToField(k)
+                return
+            }
+            if !this.Near(c, this.Main, this.MainTol + 6)
+                break
+        }
+        this.pendingRow := k
+        this.retryAt := A_TickCount + (clicked >= 80 ? 1600 : 600)
+        this.pendUntil := A_TickCount + this.PendMax
+    }
+
+    static IsSkip(c) {
+        return this.IsTaken(c) || this.IsYellow(c) || this.Near(c, this.Green)
+    }
+
+    static IsTaken(c) {
+        r := (c >> 16) & 0xFF, g := (c >> 8) & 0xFF, b := c & 0xFF
+        return this.Near(c, this.Taken) || this.Near(c, 0xE31C59)
+            || (r > g + 40 && r > b + 40 && !this.IsYellow(c))
+    }
+
+    static IsYellow(c) {
+        r := (c >> 16) & 0xFF, g := (c >> 8) & 0xFF, b := c & 0xFF
+        return r >= 150 && g >= 120 && b < Min(r, g) - 60 && Abs(r - g) <= 90
+    }
+
+    static Near(c, ref, tol := 8) {
+        return Abs(((c >> 16) & 0xFF) - ((ref >> 16) & 0xFF)) <= tol
+            && Abs(((c >> 8) & 0xFF) - ((ref >> 8) & 0xFF)) <= tol
+            && Abs((c & 0xFF) - (ref & 0xFF)) <= tol
+    }
+
+    static FieldReady() {
+        try {
+            c := this.Px(this.FieldReadyX, this.FieldReadyY)
+        } catch
+            return false
+        r := (c >> 16) & 0xFF, g := (c >> 8) & 0xFF, b := c & 0xFF
+        return r >= 0x0E && r <= 0x1E && Abs(r - g) <= 2 && Abs(g - b) <= 2
+    }
+    static WaitField(ms) {
+        end := A_TickCount + ms
+        while A_TickCount < end {
+            if !this.Active()
+                return false
+            if this.FieldReady() {
+                Sleep(5)
+                if this.FieldReady()
+                    return true
+            }
+            Sleep(2)
+        }
+        return false
+    }
+
+    static GoToField(k) {
+        this.pendingRow := -1
+        if !this.WaitField(this.ReadyMax) || !this.RowTaken(k) || !this.Active() {
+            this.on := false
+            return
+        }
+        MouseClick("left", this.FieldX, this.FieldY, 1, 0)
+        untilTick := A_TickCount + this.WaitMax
+        while this.Active() && A_TickCount < untilTick
+            Sleep(15)
+    }
+}
+
 
 class ChatBinds {
     static items := [], reg := Binds.KeyMap()
@@ -12943,7 +14524,7 @@ class MyBinds {
     static RowPitch := 118
     static shareBtn := 0, editorShare := 0
     static items := [], reg := Binds.KeyMap(), sel := 0, saveTm := 0, dirty := false
-    static MaxSteps := 7, MaxBinds := 50
+    static MaxBinds := 50
     static Types := [["chat", "Команда в чат"], ["line", "Текст + Enter"], ["text", "Текст"], ["trigger", "Текст триггера"], ["open", "Открыть чат (T)"]
         , ["enter", "Нажать Enter"], ["key", "Нажать клавишу"], ["wait", "Пауза, мс"]]
     static NoVal := Map("open", 1, "enter", 1)
@@ -12990,7 +14571,15 @@ class MyBinds {
             b := {name: IniRead(f, "Binds", "Name" A_Index, ""), key: LatinKey.Normalize(IniRead(f, "Binds", "Key" A_Index, ""))
                 , on: IniRead(f, "Binds", "On" A_Index, "1") != "0"
                 , report: IniRead(f, "Binds", "Report" A_Index, "0") = "1", steps: []}
-            for ln in StrSplit(this.Dec(IniRead(f, "Binds", "Steps" A_Index, "")), "`n") {
+            stepKey := "Steps" A_Index
+            data := IniRead(f, "Binds", stepKey, "")
+            loop {
+                part := IniRead(f, "Binds", stepKey "_" A_Index, "")
+                if part = ""
+                    break
+                data .= SubStr(part, 2, -1)
+            }
+            for ln in StrSplit(this.Dec(data), "`n") {
                 p := InStr(ln, "|")
                 if !p
                     continue
@@ -13004,8 +14593,6 @@ class MyBinds {
                     continue
                 value := SubStr(ln, p + 1)
                 b.steps.Push({t: t, v: t = "key" ? LatinKey.Normalize(value) : value})
-                if b.steps.Length >= this.MaxSteps
-                    break
             }
             if !b.steps.Length
                 b.steps.Push({t: "line", v: ""})
@@ -13025,7 +14612,21 @@ class MyBinds {
             s := ""
             for st in b.steps
                 s .= (s = "" ? "" : "`n") st.t "|" st.v
-            IniWrite(this.Enc(s), temp, "Binds", "Steps" i)
+            ; Keep short macros compatible. Wrap chunks so INI preserves spaces and quotes.
+            data := this.Enc(s)
+            stepKey := "Steps" i
+            if StrLen(data) <= 16000 {
+                IniWrite(data, temp, "Binds", stepKey)
+                continue
+            }
+            pos := 1
+            while pos <= StrLen(data) {
+                part := SubStr(data, pos, 16000)
+                if (Ord(SubStr(part, -1)) & 0xFC00) = 0xD800
+                    part := SubStr(part, 1, -1)
+                IniWrite("|" part "|", temp, "Binds", stepKey "_" A_Index)
+                pos += StrLen(part)
+            }
         }
     }
 
@@ -13173,7 +14774,10 @@ class MyBinds {
 
     static ResolveTrigger(key) {
         it := this.FindLinkedTrigger(key)
-        return it ? {t: it.sendNow ? "line" : "text", v: Fill(GenderReply(it)), linked: true} : 0
+        if !it
+            return 0
+        reply := GenderReply(it)
+        return {t: it.sendNow ? "line" : "text", v: Fill(reply), linked: true, template: reply}
     }
 
     static NeedsConfirmation(steps, i, step) {
@@ -13270,6 +14874,8 @@ class MyBinds {
             step := st.Clone()
             if st.t = "trigger" {
                 step := this.ResolveTrigger(st.v)
+                if step && TrgStore.MissingContact(step.template)
+                    return false
                 if !step || step.v = "" {
                     Toast("Выберите триггер заново в шаге " A_Index)
                     return false
@@ -13463,8 +15069,8 @@ class MyBinds {
             if !(entry is Map) || !(entry.Get("steps", "") is Array)
                 throw Error("Некорректный макрос №" i)
             steps := entry["steps"]
-            if !steps.Length || steps.Length > this.MaxSteps
-                throw Error("В макросе №" i " должно быть от 1 до " this.MaxSteps " шагов")
+            if !steps.Length
+                throw Error("В макросе №" i " нужен хотя бы один шаг")
             name := entry.Get("name", ""), key := entry.Get("key", "")
             if !(name is String) || !(key is String) || RegExMatch(name key, "\R")
                 throw Error("Некорректное название или клавиша макроса №" i)
@@ -13613,7 +15219,13 @@ class MyBinds {
         this.AddE(this.addStepBtn, run, del)
     }
 
+    ; The shortest step is 26 px plus a 10 px gap. Allow a partial row at either edge.
+    static PoolSize => Ceil(this.stepHeight / 36) + 1
+    static RowFor(i) => this.rows[Mod(i - 1, this.PoolSize) + 1]
+    static stepSizes := Map()
+
     static EnsureEditor(count) {
+        count := Min(count, this.PoolSize)
         if this.editor.Length && this.rows.Length >= count
             return
         g := Settings.g
@@ -13621,20 +15233,25 @@ class MyBinds {
         UI.ToBack(Settings.snowBg)
         if !this.editor.Length
             this.BuildEditor()
-        while this.rows.Length < count {
-            i := this.rows.Length + 1
-            y := this.stepTop
-            tb := UI.Btn(g, 236, y, 504, 26, "", MyBinds.StepType.Bind(MyBinds, i), "g", Th.c.card)
-            ve := UI.Input(g, 236, y + 32, 584, 40, "", "Multi Wrap -VScroll +0x40 -WantReturn", true, Th.c.card)
-            ve.edit.OnEvent("Change", MyBinds.StepVal.Bind(MyBinds, i))
-            up := UI.Btn(g, 746, y, 22, 26, "↑", MyBinds.StepMove.Bind(MyBinds, i, -1), "g", Th.c.card)
-            dn := UI.Btn(g, 771, y, 22, 26, "↓", MyBinds.StepMove.Bind(MyBinds, i, 1), "g", Th.c.card)
-            dl := UI.Btn(g, 796, y, 24, 26, "", MyBinds.StepDel.Bind(MyBinds, i), "g", Th.c.card, "close")
-            hint := UI.Label(g, 240, y + 66, 576, 20, "Биндер будет ждать. Enter - отправить и продолжить, Esc - отменить макрос.", Th.s.dim, "s9 norm", Th.s.card, false)
-            this.rows.Push({type: tb, val: ve.edit, frame: ve.frame, up: up, dn: dn, del: dl, hint: hint, waiting: false})
-            Settings.pages["binds"].Push(tb, ve.frame, ve.edit, up, dn, dl, hint)
-        }
+        while this.rows.Length < count
+            this.AddStepRow(g)
         UI.ApplyZ(controls, skip)
+    }
+
+    static AddStepRow(g) {
+        slot := {index: 0}
+        y := this.stepTop
+        tb := UI.Btn(g, 236, y, 504, 26, "", (*) => MyBinds.StepType(slot.index), "g", Th.c.card)
+        ve := UI.Input(g, 236, y + 32, 584, 40, "", "Multi Wrap -VScroll +0x40 -WantReturn", true, Th.c.card)
+        ve.edit.OnEvent("Change", (*) => MyBinds.StepVal(slot.index))
+        up := UI.Btn(g, 746, y, 22, 26, "↑", (*) => MyBinds.StepMove(slot.index, -1), "g", Th.c.card)
+        dn := UI.Btn(g, 771, y, 22, 26, "↓", (*) => MyBinds.StepMove(slot.index, 1), "g", Th.c.card)
+        dl := UI.Btn(g, 796, y, 24, 26, "", (*) => MyBinds.StepDel(slot.index), "g", Th.c.card, "close")
+        hint := UI.Label(g, 240, y + 66, 576, 20, "Биндер будет ждать. Enter - отправить и продолжить, Esc - отменить макрос.", Th.s.dim, "s9 norm", Th.s.card, false)
+        slot.type := tb, slot.val := ve.edit, slot.frame := ve.frame
+        slot.up := up, slot.dn := dn, slot.del := dl, slot.hint := hint
+        this.rows.Push(slot)
+        Settings.pages["binds"].Push(tb, ve.frame, ve.edit, up, dn, dl, hint)
     }
 
     static Cur() => (this.sel && this.items.Has(this.sel)) ? this.items[this.sel] : 0
@@ -13655,27 +15272,91 @@ class MyBinds {
         c.Visible := true
     }
 
-    static LayoutSteps(b, reveal := 0) {
-        total := 0
-        for i, st in b.steps {
-            r := this.rows[i]
-            r.start := total
-            r.size := this.NoVal.Has(st.t) ? 26 : 32 + r.height + (r.waiting ? 24 : 0)
-            total += r.size + 10
-        }
-        this.stepMax := Max(0, total - 10 - this.stepHeight)
-        if b.steps.Has(reveal) {
-            r := this.rows[reveal]
-            this.stepOff := Min(r.start, Max(this.stepOff, r.start + r.size - this.stepHeight))
-        }
-        this.stepOff := Max(0, Min(this.stepMax, this.stepOff))
-        this.PositionSteps(b)
+    static HideStep(r) {
+        r.index := 0
+        for c in [r.type, r.up, r.dn, r.del, r.frame, r.val, r.hint]
+            c.Visible := false
     }
 
-    static PositionSteps(b) {
-        offset := Gfx.Px(this.stepOff) * 96 / A_ScreenDPI
+    static BindStep(r, b, i) {
+        if DllCall("GetFocus", "Ptr") = r.val.Hwnd && r.index != i
+            DllCall("SetFocus", "Ptr", Settings.g.Hwnd)
+        r.index := 0
+        stp := b.steps[i]
+        linked := stp.t = "trigger"
+        resolved := linked ? this.ResolveTrigger(stp.v) : 0
+        r.waiting := this.NeedsConfirmation(b.steps, i, linked ? resolved : stp)
+        label := this.TypeName(stp.t)
+        if linked {
+            label := "Триггер: " SubStr(stp.v, InStr(stp.v, "|") + 1)
+            if resolved && resolved.t = "line"
+                label .= " + Enter"
+            else if !resolved
+                label .= " (недоступен)"
+        }
+        UI.BtnSet(r.type, label)
+        value := linked ? (resolved ? resolved.v : "") : stp.v
+        if linked && value = ""
+            value := "Триггер недоступен. Выберите другой."
+        SendMessage(0xCF, linked, 0, r.val.Hwnd) ; EM_SETREADONLY
+        if r.val.Value !== value
+            r.val.Value := value
+        this.SizeStep(r)
+        cue := stp.t = "wait" ? "500" : stp.t = "chat" ? "/команда" : stp.t = "key" ? "Ctrl+C или F5"
+            : this.NoVal.Has(stp.t) ? "-" : "Приветствую"
+        DllCall("SendMessageW", "Ptr", r.val.Hwnd, "UInt", 0x1501, "Ptr", 1, "Str", cue)
+        r.index := i
+        return this.NoVal.Has(stp.t) ? 26 : 32 + r.height + (r.waiting ? 24 : 0)
+    }
+
+    static LayoutSteps(b, reveal := 0) {
+        ; Use the minimum height until a row first enters the viewport.
+        starts := [], total := 0
         for i, st in b.steps {
-            r := this.rows[i]
+            starts.Push(total)
+            total += this.stepSizes.Get(i, this.NoVal.Has(st.t) ? 26 : 64) + 10
+        }
+        starts.Push(total)
+        this.starts := starts
+        this.stepMax := Max(0, total - 10 - this.stepHeight)
+        if b.steps.Has(reveal)
+            this.stepOff := Min(starts[reveal], Max(this.stepOff, starts[reveal+1] - 10 - this.stepHeight))
+        this.stepOff := Max(0, Min(this.stepMax, this.stepOff))
+        this.PositionSteps(b, reveal)
+    }
+
+    static PositionSteps(b, reveal := 0) {
+        offset := Gfx.Px(this.stepOff) * 96 / A_ScreenDPI
+        starts := this.starts
+        lo := 1, hi := b.steps.Length
+        while lo < hi {
+            mid := (lo + hi) // 2
+            if starts[mid+1] - 10 <= offset
+                lo := mid + 1
+            else
+                hi := mid
+        }
+        last := lo - 1, resized := false
+        while last < b.steps.Length && starts[last+1] < offset + this.stepHeight {
+            last++
+            r := this.RowFor(last)
+            if r.index != last {
+                size := this.BindStep(r, b, last)
+                this.stepSizes[last] := size
+                if size != starts[last+1] - starts[last] - 10
+                    resized := true
+            }
+        }
+        if resized
+            return this.LayoutSteps(b, reveal)
+        for r in this.rows {
+            i := r.index
+            if i < lo || i > last {
+                this.HideStep(r)
+                continue
+            }
+            st := b.steps[i]
+            r.start := starts[i], r.size := this.stepSizes[i]
             y := this.stepTop + r.start - offset
             for c in [r.type, r.up, r.dn, r.del]
                 this.PlaceStep(c, y, 26)
@@ -13735,35 +15416,11 @@ class MyBinds {
                 this.stepOff := 0
             this.stepOwner := b
             this.stepThumb.Visible := false
-            for i, r in this.rows {
-                if !has || !b.steps.Has(i) {
-                    for c in [r.type, r.up, r.dn, r.del, r.frame, r.val, r.hint]
-                        c.Visible := false
-                    continue
-                }
-                stp := b.steps[i]
-                linked := stp.t = "trigger"
-                resolved := linked ? this.ResolveTrigger(stp.v) : 0
-                r.waiting := this.NeedsConfirmation(b.steps, i, linked ? resolved : stp)
-                label := this.TypeName(stp.t)
-                if linked {
-                    label := "Триггер: " SubStr(stp.v, InStr(stp.v, "|") + 1)
-                    if resolved && resolved.t = "line"
-                        label .= " + Enter"
-                    else if !resolved
-                        label .= " (недоступен)"
-                }
-                UI.BtnSet(r.type, label)
-                value := linked ? (resolved ? resolved.v : "") : stp.v
-                if linked && value = ""
-                    value := "Триггер недоступен. Выберите другой."
-                SendMessage(0xCF, linked, 0, r.val.Hwnd) ; EM_SETREADONLY
-                if r.val.Value !== value
-                    r.val.Value := value
-                this.SizeStep(r)
-                cue := stp.t = "wait" ? "500" : stp.t = "chat" ? "/команда" : stp.t = "key" ? "Ctrl+C или F5"
-                    : this.NoVal.Has(stp.t) ? "-" : "Приветствую"
-                DllCall("SendMessageW", "Ptr", r.val.Hwnd, "UInt", 0x1501, "Ptr", 1, "Str", cue)
+            this.stepSizes.Clear()
+            for r in this.rows {
+                r.index := 0
+                if !has
+                    this.HideStep(r)
             }
             if has {
                 this.LayoutSteps(b, reveal)
@@ -13820,7 +15477,7 @@ class MyBinds {
                 if (mode = 2 && !b.on) || (mode = 3 && b.on)
                     continue
                 label := this.TriggerLabel(b)
-                if q != "" && !InStr(b.name, q, "Locale") && !InStr(this.TriggerLabel(b, this.MaxSteps), q, "Locale") && !InStr(b.key = "" ? "Без клавиши" : LatinKey.Pretty(b.key), q, "Locale")
+                if q != "" && !InStr(b.name, q, "Locale") && !InStr(this.TriggerLabel(b, b.steps.Length), q, "Locale") && !InStr(b.key = "" ? "Без клавиши" : LatinKey.Pretty(b.key), q, "Locale")
                     continue
                 st.rows.Push(b)
                 st.labels.Push(label)
@@ -14008,7 +15665,7 @@ class MyBinds {
         for d in this.Types
             items.Push({tx: d[2], ic: icons[d[1]], on: d[1] = b.steps[i].t
                 , fn: MyBinds.PickType.Bind(MyBinds, i, d[1])})
-        CatMenu.Show(Settings.g, this.rows[i].type, items)
+        CatMenu.Show(Settings.g, this.RowFor(i).type, items)
     }
 
     static PickType(i, t, *) {
@@ -14031,9 +15688,9 @@ class MyBinds {
 
     static StepVal(i, *) {
         b := this.Cur()
-        if !b || !b.steps.Has(i) || !this.rows.Has(i) || b.steps[i].t = "trigger"
+        if !b || !b.steps.Has(i) || this.RowFor(i).index != i || b.steps[i].t = "trigger"
             return
-        r := this.rows[i]
+        r := this.RowFor(i)
         v := RegExReplace(r.val.Value, "\R", " ")
         if b.steps[i].t = "key"
             v := LatinKey.Normalize(v)
@@ -14050,6 +15707,7 @@ class MyBinds {
         wasWaiting := r.waiting
         r.waiting := this.NeedsConfirmation(b.steps, i, b.steps[i])
         this.SizeStep(r)
+        this.stepSizes[i] := 32 + r.height + (r.waiting ? 24 : 0)
         if wasWaiting != r.waiting || oldHeight != r.height || r.start < this.stepOff || r.start + r.size > this.stepOff + this.stepHeight
             this.LayoutSteps(b, i)
         this.Draw()
@@ -14084,14 +15742,10 @@ class MyBinds {
         b := this.Cur()
         if !b
             return
-        if b.steps.Length >= this.MaxSteps {
-            Toast("Максимум " this.MaxSteps " шагов")
-            return
-        }
         b.steps.Push({t: "line", v: ""})
         this.Refresh(b.steps.Length)
         this.QueueSave()
-        try this.rows[b.steps.Length].val.Focus()
+        try this.RowFor(b.steps.Length).val.Focus()
     }
 
     static Test() {
@@ -14138,8 +15792,12 @@ class Binds {
             if key != ""
                 wanted[key] := action
         }
+        if Cfg.ScannerKey != "" && !wanted.Has(Cfg.ScannerKey)
+            wanted[Cfg.ScannerKey] := this.scanAction
         this.Sync(this, GameActive, wanted)
     }
+
+    static scanAction := (*) => StaticScanner.FromGame()
 
     static ApplyItems(owner, context, enabled) {
         wanted := this.KeyMap()
@@ -14156,7 +15814,7 @@ class Binds {
             for key in reg.Clone() {
                 if !wanted.Has(key) {
                     try {
-                        Hotkey(key, "Off")
+                        Hotkey(LatinKey.Physical(key), "Off")
                         reg.Delete(key)
                     }
                 }
@@ -14166,7 +15824,7 @@ class Binds {
                     continue
                 try {
                     callback := owner = Binds ? action : owner.Run.Bind(owner, action)
-                    Hotkey(key, callback, "On")
+                    Hotkey(LatinKey.Physical(key), callback, "On")
                     reg[key] := action
                 } catch {
                     Toast("Не удалось назначить клавишу: " LatinKey.Pretty(LTrim(key, "$")))
@@ -14180,6 +15838,35 @@ class Binds {
         Hotkey("^F9", (*) => Reload(), "S")
         Hotkey("^F10", (*) => ExitApp(), "S")
         HotIf()
+    }
+}
+
+class GameSession {
+    static hwnd := 0, pid := 0
+
+    static Check() {
+        pid := ProcessExist("GTA5.exe")
+        if !pid {
+            this.hwnd := this.pid := AdminNotice.checkedPid := 0
+            return false
+        }
+        if pid != AdminNotice.checkedPid {
+            AdminNotice.checkedPid := pid
+            if !A_IsAdmin && AdminNotice.IsElevated(pid)
+                AdminNotice.Show()
+        }
+        ; WinExist also finds minimized windows. Wait for the game window during startup.
+        game := WinExist("ahk_pid " pid)
+        if !game || (game = this.hwnd && pid = this.pid) || A_IsSuspended
+            return false
+
+        ; Existing #UseHook hotkeys and hotstrings share these system hooks.
+        InstallKeybdHook(true, true)
+        InstallMouseHook(true, true)
+        Hotstring("Reset")
+        this.hwnd := game
+        this.pid := pid
+        return true
     }
 }
 
@@ -15944,6 +17631,8 @@ Binds.Apply()
 ChatBinds.Apply()
 MyBinds.Apply()
 Clicker.Apply()
+ReportClicker.Apply()
+SetTimer(ObjBindMethod(GameSession, "Check"), 90000)
 Pgo.Init()
 Settings.Show(Th.TakeReopen())
 for msg in [0x1E, 0x218]
