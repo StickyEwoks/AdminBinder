@@ -9,7 +9,7 @@ if A_Args.Length = 2 && A_Args[1] = "--watch-update" && SubStr(A_ScriptFullPath,
     Updater.Watch(Integer(A_Args[2]))
     ExitApp()
 }
-APP_VERSION := "2.0.35"
+APP_VERSION := "2.0.36"
 A_MaxHotkeysPerInterval := 99000000
 A_HotkeyInterval := 99000000
 KeyHistory(0)
@@ -7529,7 +7529,7 @@ class Settings {
             this.pg.Push(UI.Btn(this.g, this.X0 + width + 8, 68, 26, 26, "?", guide, "guide"))
         } else
             t := UI.Label(this.g, this.X0, 66, tw, 30, title, Th.s.hi, "s17 bold")
-        if sub = "" && !guide {
+        if sub = "" && (!guide || sw = 0) {
             this.pg.Push(t)
             return 0
         }
@@ -7840,7 +7840,7 @@ class Settings {
     static BuildMain() {
         this.BeginPage("main")
         g := this.g
-        this.PageHead("Главная", "", 420, 520, () => Settings.MainGuide())
+        this.PageHead("Главная", "", 420, 0, () => Settings.MainGuide())
         this.pg.Push(UI.Btn(g, 684, 60, 152, 40, "Обновить", () => Updater.Check(), "ioLarge", Th.c.bg, "reload"))
         this.mainRep := g.Add("Text", "x220 y116 w616 h200 +0xE +0x100", "")
         Hover.Group(this.mainRep, () => Settings.DayAtCursor(), () => Settings.DayHover())
